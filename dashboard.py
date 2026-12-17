@@ -25,6 +25,11 @@ import torch
 from config import CLASS_NAMES, STAGE_COLORS, NUM_MOULDS, MOULD_CENTROIDS_FALLBACK as MOULD_CENTROIDS
 from timestamp_ocr import timestamp_to_seconds, seconds_to_timestamp
 
+import gdrive
+import video_sources as vsrc
+import runs
+import job_queue
+
 import warnings
 warnings.filterwarnings("ignore", message=".*use_column_width.*")
 
@@ -41,6 +46,12 @@ STAGE_ORDER = [
     "Mould Cleaning", "Rebar Cage Placement", "Concrete Pouring",
     "Surface Finishing", "Curing", "Vacuum Lifting",
 ]
+
+job_queue.init_state()
+
+
+video_display_name = vsrc.display_name
+video_available = vsrc.available
 
 # ── Primavera export helpers ──────────────────────────────────────────────────
 
@@ -1193,13 +1204,184 @@ def render_safety_report_body(data):
 
 with st.sidebar:
     st.header("🎬 Video Source")
-    video_files = list(Path("video").glob("*.MP4")) + list(Path("video").glob("*.mp4"))
-    video_options = [str(v) for v in video_files]
-    if video_options:
-        selected_video = st.selectbox("Select Video", video_options)
+
+    # A video source is either a local file or a Drive URL streamed in place.
+    # cv2.VideoCapture accepts both, so the processors never need to know which.
+    def _build_sources():
+        options = {}
+        for path in sorted(
+            {str(v) for v in list(Path("video").glob("*.MP4"))
+             + list(Path("video").glob("*.mp4"))}
+        ):
+            options[f"📁 {os.path.basename(path)}"] = path
+        for src in vsrc.list_sources():
+            size = f" · {src['size_bytes'] / 1e9:.1f} GB" if src.get("size_bytes") else ""
+            star = "⭐ " if vsrc.is_demo(src["url"]) else ""
+            options[f"{star}☁️ {src['name']} (streaming{size})"] = src["url"]
+        # Drop any stream whose registry entry lost its URL.
+        options = {k: v for k, v in options.items() if v}
+        return options
+
+    source_map = _build_sources()
+
+    if source_map:
+        labels = list(source_map.keys())
+        # Land on the featured demo recording when it is available.
+        default_index = next(
+            (i for i, lab in enumerate(labels) if vsrc.is_demo(source_map[lab])),
+            0,
+        )
+        selected_label = st.selectbox("Select Video", labels, index=default_index)
+        selected_video = source_map[selected_label]
     else:
         selected_video = None
-        st.info("No videos available yet — loading…", icon="⏳")
+        st.info("No videos yet — add one from Google Drive below.", icon="⏳")
+
+    if selected_video and vsrc.is_demo(selected_video):
+        st.caption(
+            f"⭐ Featured demo recording — {vsrc.DEMO_FILE}, streaming from "
+            "Hugging Face. Nothing is stored on disk."
+        )
+    elif selected_video and vsrc.is_remote(selected_video):
+        st.caption("Streaming directly from the host — nothing is stored on disk.")
+
+    # ── Add a video from a public Google Drive link ───────────────────────────
+    with st.expander("➕ Add video from Google Drive", expanded=not source_map):
+        st.caption(
+            "Videos are **streamed**, not downloaded — both hosts below serve "
+            "HTTP byte ranges, so the pipeline reads frames straight off the "
+            "network. Timelapse footage is enormous for its runtime, so this "
+            "avoids moving gigabytes just to analyse a few minutes of video."
+        )
+
+        st.markdown(
+            f"**Sample casting-yard footage — one click** "
+            f"(demo video: `{vsrc.DEMO_FILE}`)"
+        )
+        if st.button("🎬 Load sample footage", type="primary",
+                     use_container_width=True):
+            try:
+                with st.spinner("Registering sample footage…"):
+                    added = vsrc.add_sample_footage()
+                st.success(
+                    "Added " + ", ".join(f"`{a['name']}`" for a in added)
+                )
+                st.rerun()
+            except RuntimeError as exc:
+                st.error(str(exc))
+        st.caption(
+            f"Streams from `{vsrc.SAMPLE_HF_REPO}` on Hugging Face — public, "
+            "no download quota."
+        )
+
+        st.divider()
+        st.markdown("**Or add your own:**")
+
+        host = st.radio(
+            "Host",
+            ["Hugging Face", "Google Drive"],
+            captions=[
+                "Recommended — CDN-backed, no download quota.",
+                "Convenient, but Drive caps daily downloads per public file.",
+            ],
+            key="stream_host",
+        )
+
+        if host == "Hugging Face":
+            hf_repo = st.text_input(
+                "Repo id", placeholder="your-org/casting-yard-videos",
+                key="hf_repo_input",
+            )
+            hf_file = st.text_input(
+                "File path in repo", placeholder="TLC1.MP4", key="hf_file_input",
+            )
+            hf_type = st.selectbox(
+                "Repo type", ["dataset", "model"], key="hf_type_input",
+                help="Datasets are the usual home for media files.",
+            )
+            st.caption("The repo must be **public** for streaming to work.")
+
+            if st.button("☁ Add for streaming", type="primary",
+                         use_container_width=True,
+                         disabled=not (hf_repo and hf_file)):
+                try:
+                    with st.spinner("Checking the file…"):
+                        record = vsrc.add_huggingface(hf_repo, hf_file,
+                                                      repo_type=hf_type)
+                    size = (f" ({record['size_bytes'] / 1e9:.1f} GB)"
+                            if record.get("size_bytes") else "")
+                    st.success(f"Added `{record['name']}`{size} for streaming")
+                    st.rerun()
+                except (RuntimeError, ValueError) as exc:
+                    st.error(str(exc))
+                except Exception as exc:
+                    st.error(f"Unexpected error: {exc}")
+
+        else:
+            st.markdown("**No video handy? Use this sample casting-yard clip:**")
+            st.code(gdrive.SAMPLE_VIDEO_LINK, language=None)
+            if st.button("Use sample link", use_container_width=True):
+                st.session_state.drive_link_input = gdrive.SAMPLE_VIDEO_LINK
+                st.rerun()
+
+            drive_link = st.text_input(
+                "Drive link",
+                placeholder="https://drive.google.com/file/d/FILE_ID/view?usp=sharing",
+                label_visibility="collapsed",
+                key="drive_link_input",
+            )
+
+            if st.button("☁ Add for streaming", type="primary",
+                         use_container_width=True, disabled=not drive_link):
+                try:
+                    with st.spinner("Checking the link…"):
+                        record = vsrc.add_gdrive(drive_link)
+                    st.success(f"Added `{record['name']}` for streaming")
+                    st.rerun()
+                except (RuntimeError, gdrive.DriveError) as exc:
+                    st.error(str(exc))
+                except Exception as exc:
+                    st.error(f"Unexpected error while checking the link: {exc}")
+
+            st.caption(
+                "Downloading is only worth it for a video you will analyse "
+                "repeatedly — it speeds up seeks, but needs the whole file on disk."
+            )
+            if st.button("⬇ Download to disk instead", use_container_width=True,
+                         disabled=not drive_link):
+                dl_bar = st.progress(0.0, text="Contacting Google Drive…")
+
+                def _dl_progress(done, total):
+                    if total:
+                        dl_bar.progress(
+                            min(done / total, 1.0),
+                            text=f"Downloading… {done / 1e6:.0f} / {total / 1e6:.0f} MB",
+                        )
+                    else:
+                        dl_bar.progress(0.5, text=f"Downloading… {done / 1e6:.0f} MB")
+
+                try:
+                    path = gdrive.download(drive_link, progress_callback=_dl_progress)
+                    dl_bar.progress(1.0, text="Download complete")
+                    st.success(f"Downloaded `{os.path.basename(path)}`")
+                    st.rerun()
+                except gdrive.DriveError as exc:
+                    dl_bar.empty()
+                    st.error(str(exc))
+                except Exception as exc:
+                    dl_bar.empty()
+                    st.error(f"Unexpected error while fetching the video: {exc}")
+
+        streams = vsrc.list_sources()
+        if streams:
+            st.markdown("**Registered streams**")
+            for src in streams:
+                col_name, col_rm = st.columns([4, 1])
+                col_name.caption(f"{src['name']} — {src.get('detail', '')}")
+                if col_rm.button("🗑", key=f"rmsrc_{src['id']}",
+                                 help="Remove this stream"):
+                    vsrc.remove(src["id"])
+                    st.rerun()
 
     # ── Device selection ──────────────────────────────────────────────────────
     def get_available_devices():
@@ -1273,6 +1455,103 @@ with st.sidebar:
         "▶ Run Safety Analysis", type="primary", use_container_width=True,
     )
 
+    # ── Batch queue ───────────────────────────────────────────────────────────
+    st.divider()
+    st.header("🗂️ Analysis Queue")
+    st.caption(
+        "Queue several videos and let them process back-to-back. "
+        "Each job uses the settings above as they are *right now*."
+    )
+
+    queue_analyses = st.multiselect(
+        "Analyses to run",
+        options=job_queue.ANALYSES,
+        default=["progress"],
+        format_func=lambda a: job_queue.ANALYSIS_LABELS[a],
+        key="queue_analyses",
+    )
+
+    _queue_needs_boundary = "productivity" in queue_analyses
+    _boundary_ready = len(st.session_state.get("prod_boundary_pts", [])) >= 2
+    if _queue_needs_boundary and not _boundary_ready:
+        st.warning(
+            "Productivity needs an active-zone boundary. Draw it on the "
+            "Productivity tab first — it is then reused for every queued job.",
+            icon="✏️",
+        )
+
+    _can_queue = bool(selected_video) and bool(queue_analyses) and not (
+        _queue_needs_boundary and not _boundary_ready
+    )
+    if st.button("➕ Add to queue", use_container_width=True, disabled=not _can_queue):
+        job_queue.add_job(
+            selected_video,
+            queue_analyses,
+            video_name=video_display_name(selected_video),
+            settings={
+                "frame_sample_interval": config.FRAME_SAMPLE_INTERVAL,
+                "detection_confidence": config.DETECTION_CONFIDENCE_THRESHOLD,
+                "prod_frame_skip": prod_frame_skip,
+                "prod_timelapse_interval": prod_timelapse_interval,
+                "safety_frame_skip": safety_frame_skip,
+            },
+            boundary_points=list(st.session_state.get("prod_boundary_pts", [])),
+        )
+        st.rerun()
+
+    _pending = st.session_state.jq_jobs
+    _current = st.session_state.jq_current
+
+    if _current:
+        _step = _current["step"]
+        _label = job_queue.ANALYSIS_LABELS.get(
+            _current["analyses"][min(_step, len(_current["analyses"]) - 1)], ""
+        )
+        st.info(
+            f"**Processing** `{_current['video_name']}`\n\n"
+            f"{_label} — step {_step + 1} of {len(_current['analyses'])}",
+            icon="⚙️",
+        )
+
+    if _pending:
+        st.markdown(f"**Queued ({len(_pending)})**")
+        for position, job in enumerate(_pending):
+            marks = " ".join(job_queue.ANALYSIS_LABELS[a] for a in job["analyses"])
+            st.markdown(f"`{position + 1}.` **{job['video_name']}**  \n{marks}")
+            c_up, c_down, c_del = st.columns(3)
+            if c_up.button("↑", key=f"qup_{job['id']}", disabled=position == 0,
+                           use_container_width=True, help="Move earlier"):
+                job_queue.move_job(job["id"], -1)
+                st.rerun()
+            if c_down.button("↓", key=f"qdn_{job['id']}",
+                             disabled=position == len(_pending) - 1,
+                             use_container_width=True, help="Move later"):
+                job_queue.move_job(job["id"], +1)
+                st.rerun()
+            if c_del.button("🗑", key=f"qrm_{job['id']}",
+                            use_container_width=True, help="Remove"):
+                job_queue.remove_job(job["id"])
+                st.rerun()
+    elif not _current:
+        st.caption("Queue is empty.")
+
+    if job_queue.remaining_tasks():
+        if job_queue.is_running():
+            if st.button("⏸ Stop after current step", use_container_width=True):
+                job_queue.stop()
+                st.rerun()
+        else:
+            _n = job_queue.remaining_tasks()
+            if st.button(f"▶ Start queue ({_n} analyses)", type="primary",
+                         use_container_width=True):
+                job_queue.start()
+                st.rerun()
+
+    if _pending and not job_queue.is_running():
+        if st.button("Clear queued jobs", use_container_width=True):
+            job_queue.clear_pending()
+            st.rerun()
+
     # ── Stage legend ──────────────────────────────────────────────────────────
     st.divider()
     st.markdown("**Stage Legend:**")
@@ -1283,14 +1562,117 @@ with st.sidebar:
         )
 
 
+# ── Queue driver ──────────────────────────────────────────────────────────────
+# When the queue is running it takes over the video selection and the run flags,
+# executing exactly one analysis per rerun. Every tab below then behaves as if
+# the operator had pressed that analysis's button by hand, so the live previews
+# work unchanged.
+
+_queue_task = job_queue.current_task()
+queue_analysis = None
+
+if _queue_task:
+    queue_analysis, queue_job = _queue_task
+    selected_video = queue_job["video_path"]
+    run_progress = queue_analysis == "progress"
+    run_productivity = queue_analysis == "productivity"
+    run_safety = queue_analysis == "safety"
+
+    settings = queue_job.get("settings", {})
+    config.FRAME_SAMPLE_INTERVAL = settings.get(
+        "frame_sample_interval", config.FRAME_SAMPLE_INTERVAL)
+    config.DETECTION_CONFIDENCE_THRESHOLD = settings.get(
+        "detection_confidence", config.DETECTION_CONFIDENCE_THRESHOLD)
+    prod_frame_skip = settings.get("prod_frame_skip", prod_frame_skip)
+    prod_timelapse_interval = settings.get(
+        "prod_timelapse_interval", prod_timelapse_interval)
+    safety_frame_skip = settings.get("safety_frame_skip", safety_frame_skip)
+
+    if queue_analysis == "productivity" and queue_job.get("boundary_points"):
+        st.session_state.prod_boundary_pts = queue_job["boundary_points"]
+
+    # Pre-flight. A task the tabs would silently refuse to run (missing video,
+    # no boundary) must be skipped here — otherwise the tab shows a warning,
+    # never reports completion, and the queue stalls on it forever.
+    _skip_reason = None
+    if not video_available(selected_video):
+        _skip_reason = f"Video not found: {selected_video}"
+    elif queue_analysis == "productivity" and len(
+        st.session_state.get("prod_boundary_pts", [])
+    ) < 2:
+        _skip_reason = "No active-zone boundary stored for this job."
+
+    if _skip_reason:
+        st.warning(
+            f"Skipped **{job_queue.ANALYSIS_LABELS[queue_analysis]}** for "
+            f"`{queue_job['video_name']}` — {_skip_reason}",
+            icon="⏭️",
+        )
+        job_queue.task_finished(error=_skip_reason)
+        st.rerun()
+
+
+def finish_queue_task(analysis: str, run_id=None, error=None):
+    """Archive-aware queue advance. No-op when the operator ran the analysis by hand."""
+    if queue_analysis != analysis:
+        return
+    job_queue.task_finished(run_id, error)
+    st.rerun()
+
+
+def archive_and_advance(analysis: str, video_path, settings=None):
+    """Snapshot this analysis's artifacts, then advance the queue if it is driving."""
+    run_id = None
+    try:
+        run_id = runs.archive_run(
+            analysis, video_path, extra=settings,
+            display_name=video_display_name(video_path),
+        )
+    except OSError as exc:
+        st.warning(f"Results could not be archived: {exc}", icon="⚠️")
+    if run_id:
+        st.session_state.last_run_id = run_id
+        st.success(
+            f"Results saved as `{run_id}` — download them from the "
+            "**💾 Results & Downloads** tab.",
+            icon="💾",
+        )
+    finish_queue_task(analysis, run_id)
+
+
+# A streamed source can be healthy when registered and refused later (Drive
+# enforces a daily download quota per public file). Check once, immediately
+# before committing to an analysis, so the failure is explained rather than
+# surfacing as an opaque decode error thirty seconds in.
+_about_to_run = run_progress or run_productivity or run_safety
+if _about_to_run and selected_video and vsrc.is_remote(selected_video):
+    _ok, _why = vsrc.recheck(selected_video)
+    if not _ok:
+        st.error(f"Cannot stream **{video_display_name(selected_video)}** — {_why}")
+        run_progress = run_productivity = run_safety = False
+        if queue_analysis:
+            job_queue.task_finished(error=_why)
+            st.rerun()
+
+
 # ── Main area ─────────────────────────────────────────────────────────────────
 
 st.title("🏗️ Precast Tunnel Segment — Construction Monitor")
 
-tab_progress, tab_productivity, tab_safety = st.tabs([
+if job_queue.is_running():
+    _remaining = job_queue.remaining_tasks()
+    st.info(
+        f"**Queue running** — {_remaining} "
+        f"{'analysis' if _remaining == 1 else 'analyses'} remaining. "
+        "Leave this tab open; results are archived automatically as each finishes.",
+        icon="⚙️",
+    )
+
+tab_progress, tab_productivity, tab_safety, tab_results = st.tabs([
     "📊 Progress Tracking",
     "⚡ Productivity Analytics",
     "🦺 Safety Monitoring",
+    "💾 Results & Downloads",
 ])
 
 
@@ -1423,12 +1805,24 @@ with tab_progress:
                 if not detail_df.empty:
                     table_placeholder.dataframe(detail_df, use_container_width=True, hide_index=True)
 
-        result = process_video(selected_video, frame_callback=frame_callback)
+        try:
+            result = process_video(selected_video, frame_callback=frame_callback)
+        except Exception as exc:
+            progress_bar.empty()
+            st.error(f"Progress analysis failed: {exc}")
+            finish_queue_task("progress", error=str(exc))
+            st.stop()
+
         progress_bar.progress(1.0, text="Processing complete!")
 
         st.markdown("---")
         st.header("Final Report")
         render_report_body(result["timelines"], result["metadata"])
+
+        archive_and_advance("progress", selected_video, settings={
+            "frame_sample_interval": config.FRAME_SAMPLE_INTERVAL,
+            "detection_confidence": config.DETECTION_CONFIDENCE_THRESHOLD,
+        })
 
     else:
         data = load_results()
@@ -1457,18 +1851,25 @@ with tab_productivity:
         st.session_state.prod_canvas_scale = (1.0, 1.0)
 
     # ── Helper: read first frame from selected video ───────────────────────────
+    @st.cache_data(show_spinner="Reading first frame…")
     def _get_first_frame(video_path):
+        # Cached: opening a remote stream costs several seconds, and this is
+        # called on every rerun while the operator is drawing the boundary.
         if not video_path:
             return (None, 0, 0)
-        if not os.path.exists(video_path):
-            st.warning(f"Video file not found on disk: `{video_path}`")
-            return (None, 0, 0)
-        size_mb = os.path.getsize(video_path) / 1024 / 1024
-        if size_mb < 1.0:
-            st.warning(
-                f"Video file is only {size_mb:.2f} MB — likely a failed download."
-            )
-            return (None, 0, 0)
+
+        remote = vsrc.is_remote(video_path)
+        size_mb = 0.0
+        if not remote:
+            if not os.path.exists(video_path):
+                st.warning(f"Video file not found on disk: `{video_path}`")
+                return (None, 0, 0)
+            size_mb = os.path.getsize(video_path) / 1024 / 1024
+            if size_mb < 1.0:
+                st.warning(
+                    f"Video file is only {size_mb:.2f} MB — likely a failed download."
+                )
+                return (None, 0, 0)
 
         import tempfile, subprocess
 
@@ -1512,7 +1913,11 @@ with tab_productivity:
             h, w = frame_bgr.shape[:2]
             return (frame_bgr, w, h)
         except Exception as e:
-            st.warning(f"Could not read first frame from `{video_path}` ({size_mb:.1f} MB): {e}")
+            where = "stream" if remote else f"{size_mb:.1f} MB file"
+            st.warning(
+                f"Could not read first frame from `{video_display_name(video_path)}` "
+                f"({where}): {e}"
+            )
             return (None, 0, 0)
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -1617,13 +2022,20 @@ with tab_productivity:
                         )
 
             # Run the productivity pipeline
-            result = process_productivity(
-                selected_video,
-                boundary_points=boundary_pts,
-                frame_skip=prod_frame_skip,
-                timelapse_interval=prod_timelapse_interval,
-                frame_callback=prod_frame_callback,
-            )
+            try:
+                result = process_productivity(
+                    selected_video,
+                    boundary_points=boundary_pts,
+                    frame_skip=prod_frame_skip,
+                    timelapse_interval=prod_timelapse_interval,
+                    frame_callback=prod_frame_callback,
+                )
+            except Exception as exc:
+                prod_progress_bar.empty()
+                st.error(f"Productivity analysis failed: {exc}")
+                finish_queue_task("productivity", error=str(exc))
+                st.stop()
+
             prod_progress_bar.progress(1.0, text="Analysis complete!")
 
             # Save to disk so results survive page navigation (same pattern as progress tab)
@@ -1632,6 +2044,12 @@ with tab_productivity:
             st.markdown("---")
             st.header("Final Productivity Report")
             render_productivity_report_body(load_productivity_results())
+
+            archive_and_advance("productivity", selected_video, settings={
+                "frame_skip": prod_frame_skip,
+                "timelapse_interval": prod_timelapse_interval,
+                "boundary_points": len(boundary_pts),
+            })
 
     # ─────────────────────────────────────────────────────────────────────────
     # BOUNDARY DRAWING / IDLE STATE
@@ -1935,17 +2353,28 @@ with tab_safety:
                     "Events", "\n".join(recent_safety_events[-50:]),
                     height=180, key=f"slog_{frame_idx}")
 
-        result = process_safety(
-            selected_video,
-            frame_skip=safety_frame_skip,
-            frame_callback=safety_frame_callback,
-        )
+        try:
+            result = process_safety(
+                selected_video,
+                frame_skip=safety_frame_skip,
+                frame_callback=safety_frame_callback,
+            )
+        except Exception as exc:
+            safety_prog_bar.empty()
+            st.error(f"Safety analysis failed: {exc}")
+            finish_queue_task("safety", error=str(exc))
+            st.stop()
+
         safety_prog_bar.progress(1.0, text="Safety analysis complete!")
         save_safety_results(result)
 
         st.markdown("---")
         st.header("Final Safety Report")
         render_safety_report_body(load_safety_results())
+
+        archive_and_advance("safety", selected_video, settings={
+            "frame_skip": safety_frame_skip,
+        })
 
     # ─────────────────────────────────────────────────────────────────────────
     # IDLE STATE — show saved results (if any)
@@ -1965,3 +2394,135 @@ with tab_safety:
             c1.metric("Danger Events",  "—", help="Run analysis to populate")
             c2.metric("PPE Violations", "—", help="Run analysis to populate")
             c3.metric("Warning Events", "—", help="Run analysis to populate")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TAB 4 — RESULTS & DOWNLOADS
+# ══════════════════════════════════════════════════════════════════════════════
+with tab_results:
+    st.header("💾 Saved Results")
+    st.markdown(
+        "Every finished analysis is archived under `output/runs/`, so a new run "
+        "never overwrites an older one. Download any run as a ZIP containing the "
+        "raw JSON report, a spreadsheet-ready CSV, and any generated images."
+    )
+
+    all_runs = runs.list_runs()
+
+    if not all_runs:
+        st.info(
+            "No saved results yet. Run an analysis — or queue a batch — and the "
+            "results will appear here automatically.",
+            icon="📦",
+        )
+    else:
+        c_sum1, c_sum2, c_sum3 = st.columns(3)
+        c_sum1.metric("Saved runs", len(all_runs))
+        c_sum2.metric("Videos analysed", len({r.get("video") for r in all_runs}))
+        c_sum3.metric("Latest", all_runs[0].get("finished_at", "—")[-8:])
+
+        # ── Download everything ───────────────────────────────────────────────
+        st.download_button(
+            "⬇ Download ALL results (ZIP)",
+            data=runs.bundle_zip([r["run_id"] for r in all_runs]),
+            file_name=f"casting_yard_results_{datetime.datetime.now():%Y%m%d_%H%M}.zip",
+            mime="application/zip",
+            use_container_width=True,
+            type="primary",
+        )
+
+        # ── Filter ────────────────────────────────────────────────────────────
+        st.divider()
+        f_col1, f_col2 = st.columns(2)
+        video_filter = f_col1.selectbox(
+            "Filter by video",
+            ["All videos"] + sorted({r.get("video", "?") for r in all_runs}),
+        )
+        analysis_filter = f_col2.selectbox(
+            "Filter by analysis",
+            ["All analyses"] + sorted({r.get("analysis_label", "?") for r in all_runs}),
+        )
+
+        shown = [
+            r for r in all_runs
+            if (video_filter == "All videos" or r.get("video") == video_filter)
+            and (analysis_filter == "All analyses"
+                 or r.get("analysis_label") == analysis_filter)
+        ]
+
+        if not shown:
+            st.warning("No runs match that filter.")
+
+        # ── Per-run detail ────────────────────────────────────────────────────
+        for record in shown:
+            run_id = record["run_id"]
+            is_latest = run_id == st.session_state.get("last_run_id")
+            title = (
+                f"{record.get('analysis_label', '?')} — {record.get('video', '?')} "
+                f"· {record.get('finished_at', '')}"
+            )
+            with st.expander(("🆕 " if is_latest else "") + title, expanded=is_latest):
+                meta_col, dl_col = st.columns([2, 1])
+
+                with meta_col:
+                    st.caption(f"Run id: `{run_id}`")
+                    if record.get("settings"):
+                        st.markdown("**Settings used**")
+                        st.json(record["settings"], expanded=False)
+                    st.markdown("**Files**")
+                    st.code("\n".join(record.get("files", [])) or "—", language=None)
+
+                with dl_col:
+                    st.download_button(
+                        "⬇ Download ZIP",
+                        data=runs.bundle_zip([run_id]),
+                        file_name=f"{run_id}.zip",
+                        mime="application/zip",
+                        key=f"dlzip_{run_id}",
+                        use_container_width=True,
+                    )
+                    if st.button("🗑 Delete run", key=f"del_{run_id}",
+                                 use_container_width=True):
+                        runs.delete_run(run_id)
+                        st.rerun()
+
+                # Individual files, so a single CSV can be grabbed without the ZIP
+                directory = runs.run_dir(run_id)
+                file_cols = st.columns(3)
+                for i, name in enumerate(record.get("files", [])):
+                    path = os.path.join(directory, name)
+                    if name == "manifest.json" or not os.path.exists(path):
+                        continue
+                    with open(path, "rb") as fh:
+                        file_cols[i % 3].download_button(
+                            name,
+                            data=fh.read(),
+                            file_name=name,
+                            key=f"dlf_{run_id}_{name}",
+                            use_container_width=True,
+                        )
+
+                # Preview any archived imagery inline
+                images = [
+                    n for n in record.get("files", [])
+                    if n.lower().endswith((".png", ".jpg", ".jpeg"))
+                ]
+                if images:
+                    st.markdown("**Generated imagery**")
+                    img_cols = st.columns(min(len(images), 3))
+                    for i, name in enumerate(images):
+                        path = os.path.join(directory, name)
+                        if os.path.exists(path):
+                            img_cols[i % len(img_cols)].image(
+                                path, caption=name, use_container_width=True
+                            )
+
+    # ── Queue activity log ────────────────────────────────────────────────────
+    if st.session_state.get("jq_log"):
+        st.divider()
+        st.subheader("Queue activity")
+        log_df = pd.DataFrame(st.session_state.jq_log)
+        st.dataframe(log_df, use_container_width=True, hide_index=True)
+        if st.button("Clear activity log"):
+            st.session_state.jq_log = []
+            st.rerun()
