@@ -127,15 +127,21 @@ def ensure_models() -> None:
     if all(os.path.exists(os.path.join(LOCAL_MODEL_DIR, f)) for f in MODEL_FILENAMES):
         return
 
-    try:
-        hf_repo = st.secrets["models"]["HF_REPO"]
-        hf_token = st.secrets["models"]["HF_TOKEN"]
-    except (KeyError, FileNotFoundError):
-        st.error(
-            "Model files not found locally and HuggingFace secrets are not configured. "
-            "Add [models] HF_REPO and HF_TOKEN to your Streamlit secrets."
-        )
-        st.stop()
+    # Environment variables first (Hugging Face Spaces secrets, Docker),
+    # then .streamlit/secrets.toml for local runs.
+    hf_repo = os.environ.get("HF_REPO")
+    hf_token = os.environ.get("HF_TOKEN")
+    if not (hf_repo and hf_token):
+        try:
+            hf_repo = st.secrets["models"]["HF_REPO"]
+            hf_token = st.secrets["models"]["HF_TOKEN"]
+        except Exception:
+            st.error(
+                "Model files not found and Hugging Face credentials are not configured. "
+                "Set HF_REPO and HF_TOKEN as environment variables (Space secrets), "
+                "or add a [models] section to .streamlit/secrets.toml."
+            )
+            st.stop()
 
     with st.spinner("Downloading model weights (first launch only) …"):
         _download_models(hf_repo, hf_token)

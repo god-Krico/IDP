@@ -1,0 +1,14 @@
+.git
+.github
+__pycache__
+*.pyc
+venv
+.venv
+model
+video
+output
+site
+*.png
+*.MP4
+*.mp4
+.streamlit/secrets.toml

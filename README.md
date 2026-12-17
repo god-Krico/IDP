@@ -18,7 +18,7 @@ productivity breakdown per mould, and a safety event log.
 |---|---|
 | **Project site** | <https://god-krico.github.io/IDP/> |
 | **Sample footage** | <https://huggingface.co/datasets/god-Krico/idp-footage> |
-| **Live dashboard** | Streamlit Community Cloud — see [Deploying the dashboard](#deploying-the-dashboard) |
+| **Live dashboard** | Hugging Face Space — see [Deploying the dashboard](#deploying-the-dashboard) |
 
 **Quick demo for a viewer:** open the dashboard → sidebar → **🎬 Load sample
 footage** → pick `TLC5.MP4` (1.3 min, the fastest) → raise **Frame Sample
@@ -51,8 +51,9 @@ pip install -r requirements.txt
 streamlit run dashboard.py
 ```
 
-Model weights download automatically from HuggingFace on first launch. Add the
-credentials to `.streamlit/secrets.toml`:
+Model weights download automatically from HuggingFace on first launch. Set
+`HF_REPO` and `HF_TOKEN` as environment variables, or add them to
+`.streamlit/secrets.toml`:
 
 ```toml
 [models]
@@ -66,23 +67,36 @@ trade temporal resolution for speed.
 
 ### Deploying the dashboard
 
-The repo is ready for [Streamlit Community Cloud](https://share.streamlit.io)
-(`requirements.txt`, `packages.txt` for apt packages, `.python-version`).
+The live dashboard runs as a **Docker Space on Hugging Face** (free CPU tier:
+2 vCPU, 16 GB RAM). The `Dockerfile` builds it; the
+`sync-hf-space.yml` workflow mirrors `main` to the Space on every push, and the
+Space rebuilds itself.
 
-1. **Create app** → repository `god-Krico/IDP`, branch `main`, main file
-   `dashboard.py`.
-2. **Advanced settings → Secrets**, paste:
-   ```toml
-   [models]
-   HF_REPO  = "your-org/your-model-repo"
-   HF_TOKEN = "hf_..."
-   ```
-3. Deploy. The first boot installs dependencies and downloads the model weights
-   (a few minutes); after that the app starts in seconds. Videos are streamed,
-   never downloaded, so nothing large is fetched at startup.
+One-time setup:
 
-Free Streamlit apps sleep after a period of inactivity — open the link a minute
-before showing it to someone so it has time to wake up.
+1. **Create the Space** — <https://huggingface.co/new-space> → name
+   `idp-dashboard`, SDK **Docker** (blank template), hardware **CPU basic
+   (free)**, visibility **Public**.
+2. **Space secrets** — Space → *Settings → Variables and secrets*, add two
+   secrets: `HF_REPO` (the model-weights repo, e.g. `god-Krico/idp-models`) and
+   `HF_TOKEN` (a token that can read it).
+3. **Connect GitHub** — in this GitHub repo, *Settings → Secrets and variables →
+   Actions*: add secret `HF_TOKEN` (a Hugging Face token with **write** access)
+   and, under *Variables*, `HF_SPACE` = `god-Krico/idp-dashboard`.
+4. **Deploy** — *Actions → Deploy dashboard to Hugging Face Space → Run
+   workflow*. The first build takes ~10 minutes; later pushes to `main` redeploy
+   automatically.
+
+The dashboard is then at `https://huggingface.co/spaces/god-Krico/idp-dashboard`.
+Free Spaces sleep after 48 hours without visitors — open the link a minute
+before a demo so it can wake up.
+
+To run the same container anywhere else:
+
+```bash
+docker build -t idp-dashboard .
+docker run -p 7860:7860 -e HF_REPO=your-org/your-model-repo -e HF_TOKEN=hf_... idp-dashboard
+```
 
 ### Try it on the sample footage
 
@@ -192,6 +206,7 @@ production stages on the site-specific validation set. Mould segmentation
 | `job_queue.py` | Sequential analysis queue |
 | `runs.py` | Run archiving, CSV flattening, ZIP bundling |
 | `config.py` | Class names, colours, thresholds |
+| `Dockerfile` | Container for the live dashboard (Hugging Face Space) |
 | `site/` | Static showcase site (GitHub Pages) |
 
 ---
