@@ -10,7 +10,11 @@ The system turns ordinary CCTV and timelapse footage from the casting shed into
 three things a project manager can act on: a digital time-cycle sheet, a Lean
 productivity breakdown per mould, and a safety event log.
 
-![Dashboard](dash.png)
+[![The trained models detecting work phase, workers, PPE and moulds live in the browser](docs/live-demo.png)](https://god-krico.github.io/IDP/live/)
+<sub>The trained models running live in the browser on yard footage — [try it](https://god-krico.github.io/IDP/live/).</sub>
+
+[![Activity timeline, stage durations and completion matrix from a full pipeline run](docs/results-demo.png)](https://god-krico.github.io/IDP/demo/)
+<sub>Progress output for a full casting cycle (`TLC1.MP4`) — [see all results](https://god-krico.github.io/IDP/demo/).</sub>
 
 ## Live demo
 
