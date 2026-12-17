@@ -10,3 +10,4 @@ Pillow>=10.0.0
 imageio[pyav]>=2.31.0
 streamlit-image-coordinates>=0.1.6
 huggingface_hub>=0.20.0
+requests>=2.31.0

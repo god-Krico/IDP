@@ -1,8 +1,9 @@
 """Auto-download assets at startup.
 
 - Models: from HuggingFace Hub (private repo, token required)
-- HF videos: from HuggingFace Hub (same repo, token required)
-- GDrive videos: from Google Drive (public link, no auth needed)
+
+The legacy video helpers below are kept for offline use but are not called at
+startup — videos are streamed instead (see video_sources.py).
 
 Usage: call ensure_models() once at the top of dashboard.py.
 """
@@ -117,33 +118,24 @@ def _download_gdrive_videos() -> None:
 # ── Public entry point ────────────────────────────────────────────────────────
 
 def ensure_models() -> None:
-    """Download missing models and videos. Safe to call on every rerun."""
-    # Resolve HF credentials (needed for models + HF videos)
-    hf_repo = hf_token = None
-    needs_hf = (
-        not all(os.path.exists(os.path.join(LOCAL_MODEL_DIR, f)) for f in MODEL_FILENAMES)
-        or not all(os.path.exists(os.path.join(LOCAL_VIDEO_DIR, f)) for f in HF_VIDEO_FILENAMES)
-    )
+    """Download any missing model weights. Safe to call on every rerun.
 
-    if needs_hf:
-        try:
-            hf_repo = st.secrets["models"]["HF_REPO"]
-            hf_token = st.secrets["models"]["HF_TOKEN"]
-        except (KeyError, FileNotFoundError):
-            st.error(
-                "Model files not found locally and HuggingFace secrets are not configured. "
-                "Add [models] HF_REPO and HF_TOKEN to your Streamlit secrets."
-            )
-            st.stop()
+    Videos are no longer pre-downloaded: the dashboard streams them in place
+    (see video_sources.py), so a hosted deployment boots fast and never trips
+    Google Drive's download quota at startup.
+    """
+    if all(os.path.exists(os.path.join(LOCAL_MODEL_DIR, f)) for f in MODEL_FILENAMES):
+        return
 
-    # Models from HuggingFace
-    if not all(os.path.exists(os.path.join(LOCAL_MODEL_DIR, f)) for f in MODEL_FILENAMES):
+    try:
+        hf_repo = st.secrets["models"]["HF_REPO"]
+        hf_token = st.secrets["models"]["HF_TOKEN"]
+    except (KeyError, FileNotFoundError):
+        st.error(
+            "Model files not found locally and HuggingFace secrets are not configured. "
+            "Add [models] HF_REPO and HF_TOKEN to your Streamlit secrets."
+        )
+        st.stop()
+
+    with st.spinner("Downloading model weights (first launch only) …"):
         _download_models(hf_repo, hf_token)
-
-    # Videos from HuggingFace
-    if not all(os.path.exists(os.path.join(LOCAL_VIDEO_DIR, f)) for f in HF_VIDEO_FILENAMES):
-        _download_hf_videos(hf_repo, hf_token)
-
-    # Videos from Google Drive
-    if not all(os.path.exists(os.path.join(LOCAL_VIDEO_DIR, f)) for f in GDRIVE_VIDEO_FILES.keys()):
-        _download_gdrive_videos()
