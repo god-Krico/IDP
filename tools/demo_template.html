@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results demo · Casting Yard Monitor</title>
+<meta name="description" content="Real output of the casting-yard computer vision pipeline: time-cycle sheet, Lean productivity breakdown and safety log.">
+<style>
+  :root {
+    --plane: #f9f9f7; --card: #ffffff; --text: #0b0b0b; --text-2: #52514e;
+    --muted: #898781; --line: #e1e0d9; --accent: #184f95; --accent-bg: #e8eff9;
+    --radius: 10px; --maxw: 1180px;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--plane); color: var(--text); font: 15px/1.55 var(--sans); }
+  a { color: var(--accent); }
+  code { font-family: var(--mono); font-size: .9em; }
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 16px; }
+
+  header.top { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+  header.top .wrap { display: flex; align-items: center; gap: 12px; min-height: 56px; flex-wrap: wrap; }
+  .brand { font-weight: 650; text-decoration: none; color: var(--text); margin-right: auto; }
+  .btn { display: inline-block; padding: 7px 14px; border-radius: 8px; text-decoration: none; font-weight: 550; font-size: 14px; border: 1px solid var(--line); color: var(--text); background: var(--card); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .intro { padding: 28px 0 8px; }
+  .intro h1 { font-size: clamp(24px, 4vw, 34px); line-height: 1.15; margin: 0 0 8px; letter-spacing: -.01em; }
+  .intro p { margin: 0; color: var(--text-2); max-width: 70ch; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); background: var(--accent-bg); padding: 3px 8px; border-radius: 999px; margin-bottom: 10px; }
+
+  nav.main { position: sticky; top: 56px; z-index: 9; background: var(--plane); padding: 14px 0 0; border-bottom: 1px solid var(--line); }
+  .tablist { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .tablist button { font: inherit; font-weight: 550; padding: 9px 14px; border: 0; background: none; color: var(--text-2); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+  .tablist button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+  .tablist button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  main { padding: 8px 0 60px; }
+  main h2 { font-size: 22px; margin: 24px 0 12px; }
+  main h3 { font-size: 18px; margin: 22px 0 8px; }
+  main h4 { font-size: 16px; margin: 26px 0 8px; }
+  .clip { margin: 0 0 8px; }
+  .clip video { width: 100%; border-radius: var(--radius); background: #000; display: block; aspect-ratio: 16/9; }
+  figure { margin: 0 0 12px; }
+  figure img { width: 100%; height: auto; border-radius: var(--radius); display: block; border: 1px solid var(--line); }
+  figcaption, .cap { color: var(--muted); font-size: 13px; margin: 6px 0; }
+
+  .cols { display: grid; gap: 14px; margin: 8px 0; }
+  .col { min-width: 0; }
+  @media (max-width: 720px) { .cols { grid-template-columns: 1fr !important; } }
+
+  .metric { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; height: 100%; }
+  .m-label { color: var(--text-2); font-size: 13px; }
+  .m-value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere; }
+  .m-delta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+  .chart { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin: 8px 0; overflow: hidden; }
+  .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin: 8px 0; }
+  table.df { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  table.df th, table.df td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  table.df th { background: #f4f4f1; font-weight: 600; }
+  table.df tr:last-child td { border-bottom: 0; }
+
+  .note { border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 14px; background: var(--accent-bg); }
+  .note-ok { background: #e7f5ec; } .note-warn { background: #fdf3dc; } .note-err { background: #fbe7e6; }
+  .md p { margin: 6px 0; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; margin: 10px 0; }
+  summary { cursor: pointer; font-weight: 550; }
+  .subtabs { margin: 8px 0; }
+  .subtabs .tablist { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  pre.log { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; }
+  a.dl { display: inline-block; margin: 6px 8px 6px 0; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-decoration: none; font-size: 13.5px; font-weight: 550; }
+  /* Interactive-only controls from the live app have no effect here */
+  .md button, .col button { display: none; }
+
+  footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; padding: 20px 0 40px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../">Casting Yard Monitor</a>
+    <a class="btn" href="../">Project site</a>
+    <a class="btn btn-primary" href="{{LIVE_APP_URL}}">Watch it live</a>
+  </div>
+</header>
+
+<div class="wrap intro">
+  <span class="badge">Results demo</span>
+  <h1>The pipeline's real output, on real yard footage</h1>
+  <p>
+    Everything below was produced by the dashboard's three analyses on
+    <code>{{VIDEO}}</code>, a full casting-cycle recording from the Afcons
+    casting yard{{DATE_SUFFIX}}. The charts and tables are the dashboard's own,
+    exported as they appeared after the run — hover any chart for values.
+  </p>
+</div>
+
+<nav class="main" aria-label="Analyses">
+  <div class="wrap"><div class="tablist" role="tablist">{{NAV}}</div></div>
+</nav>
+
+<main class="wrap">
+{{SECTIONS}}
+</main>
+
+<footer>
+  <div class="wrap">
+    CE491 Interdisciplinary Design Project · Team 4 · with Afcons Infrastructure Ltd. ·
+    <a href="https://github.com/god-Krico/IDP">Source on GitHub</a>
+  </div>
+</footer>
+
+<script src="assets/plotly.min.js"></script>
+<script>
+(function () {
+  var figs = null, pending = [];
+  var CONFIG = { responsive: true, displaylogo: false,
+                 modeBarButtonsToRemove: ["select2d", "lasso2d"] };
+
+  function visible(el) { return el.offsetParent !== null; }
+
+  function draw(root) {
+    if (!figs) { pending.push(root); return; }
+    root.querySelectorAll(".chart:not([data-drawn])").forEach(function (el) {
+      if (!visible(el)) return;
+      var f = figs[+el.dataset.fig];
+      el.setAttribute("data-drawn", "1");
+      Plotly.newPlot(el, f.data, f.layout, CONFIG);
+    });
+  }
+
+  fetch("assets/figs.json").then(function (r) { return r.json(); }).then(function (d) {
+    figs = d;
+    pending.splice(0).forEach(draw);
+    draw(document);
+  });
+
+  // One handler for both the top-level analysis tabs and nested tabs.
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest('[role="tab"]');
+    if (!btn) return;
+    var list = btn.parentElement;
+    list.querySelectorAll('[role="tab"]').forEach(function (b) {
+      var on = b === btn;
+      b.setAttribute("aria-selected", on);
+      var pane = document.getElementById(b.dataset.target);
+      if (pane) pane.hidden = !on;
+    });
+    var shown = document.getElementById(btn.dataset.target);
+    if (shown) {
+      draw(shown);
+      shown.querySelectorAll(".chart[data-drawn]").forEach(function (el) { Plotly.Plots.resize(el); });
+    }
+    if (list.closest("nav.main")) {
+      history.replaceState(null, "", "#" + btn.dataset.target.replace("sec-", ""));
+      window.scrollTo({ top: 0 });
+    }
+  });
+
+  // Deep link: demo/#safety opens that tab.
+  var hash = location.hash.slice(1);
+  if (hash) {
+    var b = document.querySelector('nav.main [data-target="sec-' + hash + '"]');
+    if (b) b.click();
+  }
+  draw(document);
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 """Auto-download assets at startup.
 
-- Models: from HuggingFace Hub (private repo, token required)
+- Models: from the public Hugging Face repo god-Krico/idp-models (no token)
 
 The legacy video helpers below are kept for offline use but are not called at
 startup — videos are streamed instead (see video_sources.py).
@@ -34,6 +34,8 @@ GDRIVE_VIDEO_FILES = {
 # Combined list of local filenames — used only for existence checks
 ALL_VIDEO_FILENAMES = list(GDRIVE_VIDEO_FILES.keys()) + HF_VIDEO_FILENAMES
 
+PUBLIC_MODEL_REPO = "god-Krico/idp-models"
+
 LOCAL_MODEL_DIR = "model"
 LOCAL_VIDEO_DIR = "video"
 
@@ -53,7 +55,6 @@ def _hf_download_file(hf_repo: str, hf_token: str, filename: str, dest_dir: str)
             filename=filename,
             token=hf_token,
             local_dir=dest_dir,
-            local_dir_use_symlinks=False,
         )
         if os.path.abspath(downloaded) != os.path.abspath(local_path):
             shutil.move(downloaded, local_path)
@@ -127,15 +128,14 @@ def ensure_models() -> None:
     if all(os.path.exists(os.path.join(LOCAL_MODEL_DIR, f)) for f in MODEL_FILENAMES):
         return
 
+    # The weights repo is public, so no token is needed. Secrets can still
+    # point at a different (private) repo.
+    hf_repo, hf_token = PUBLIC_MODEL_REPO, None
     try:
         hf_repo = st.secrets["models"]["HF_REPO"]
-        hf_token = st.secrets["models"]["HF_TOKEN"]
-    except (KeyError, FileNotFoundError):
-        st.error(
-            "Model files not found locally and HuggingFace secrets are not configured. "
-            "Add [models] HF_REPO and HF_TOKEN to your Streamlit secrets."
-        )
-        st.stop()
+        hf_token = st.secrets["models"].get("HF_TOKEN")
+    except Exception:
+        pass
 
     with st.spinner("Downloading model weights (first launch only) …"):
         _download_models(hf_repo, hf_token)

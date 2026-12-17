@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live in your browser · Casting Yard Monitor</title>
+<meta name="description" content="The casting-yard detection models running live in your browser on real yard footage — no server.">
+<style>
+  :root {
+    --plane: #f9f9f7; --card: #ffffff; --text: #0b0b0b; --text-2: #52514e;
+    --muted: #898781; --line: #e1e0d9; --accent: #184f95; --accent-bg: #e8eff9;
+    --ok: #1d7a46; --warn: #a86400; --radius: 10px; --maxw: 1180px;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--plane); color: var(--text); font: 15px/1.55 var(--sans); }
+  a { color: var(--accent); }
+  code { font-family: var(--mono); font-size: .9em; }
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 16px; }
+  header.top { background: var(--card); border-bottom: 1px solid var(--line); }
+  header.top .wrap { display: flex; align-items: center; gap: 10px; min-height: 56px; flex-wrap: wrap; }
+  .brand { font-weight: 650; text-decoration: none; color: var(--text); margin-right: auto; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px; text-decoration: none; font: inherit; font-weight: 550; font-size: 14px; border: 1px solid var(--line); color: var(--text); background: var(--card); cursor: pointer; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .intro { padding: 26px 0 14px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); background: var(--accent-bg); padding: 3px 8px; border-radius: 999px; margin-bottom: 10px; }
+  .intro h1 { font-size: clamp(24px, 4vw, 34px); line-height: 1.15; margin: 0 0 8px; letter-spacing: -.01em; }
+  .intro p { margin: 0; color: var(--text-2); max-width: 72ch; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 0; }
+  .controls label { font-size: 14px; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); }
+  .toggles { display: flex; gap: 12px; flex-wrap: wrap; }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .stage { grid-template-columns: 1fr; } }
+  .viewer { position: relative; background: #111; border-radius: var(--radius); overflow: hidden; aspect-ratio: 16/9; }
+  canvas#view { width: 100%; height: 100%; display: block; }
+  .overlay { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; text-align: center; padding: 20px; background: rgba(0,0,0,.55); }
+  .overlay[hidden] { display: none; }
+  .bar { width: min(360px, 80%); height: 6px; background: rgba(255,255,255,.25); border-radius: 99px; margin: 10px auto 0; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: #fff; transition: width .2s; }
+
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .panel section + section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+  .phase-list { display: flex; flex-direction: column; gap: 6px; min-height: 30px; }
+  .phase { display: flex; align-items: center; gap: 8px; font-weight: 550; }
+  .phase i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .phase span { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+  .none { color: var(--muted); font-size: 14px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { background: var(--plane); border-radius: 8px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .stat small { color: var(--text-2); }
+  .ppe-ok { color: var(--ok); } .ppe-warn { color: var(--warn); }
+  .tech { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .tech div { display: flex; justify-content: space-between; gap: 8px; }
+  .tech span:last-child { color: var(--text); font-weight: 550; text-align: right; }
+  .note { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+  .explain { margin: 26px 0 50px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .explain article { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .explain h3 { margin: 0 0 4px; font-size: 16px; }
+  .explain p { margin: 0; color: var(--text-2); font-size: 14px; }
+  footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; padding: 20px 0 40px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../">Casting Yard Monitor</a>
+    <a class="btn" href="../">Project site</a>
+    <a class="btn" href="../demo/">Full results demo</a>
+  </div>
+</header>
+
+<div class="wrap intro">
+  <span class="badge">Live · runs in your browser</span>
+  <h1>Watch the models analyse the yard, live</h1>
+  <p>
+    The project's trained detection models run right here on your device —
+    nothing is sent to a server. Pick a clip from the Afcons casting yard (or
+    load your own video) and the models label work phases, workers, hard hats,
+    vests and moulds frame by frame.
+  </p>
+</div>
+
+<div class="wrap">
+  <div class="controls">
+    <label>Clip
+      <select id="clip">
+        <option value="clips/TLC1_mid_cycle.mp4">Mid-cycle — mould cleaning</option>
+        <option value="clips/TLC1_yard_start.mp4">Start of shift — crew walk-through</option>
+        <option value="clips/TLC1_end_of_cycle.mp4">End of cycle — demoulding</option>
+      </select>
+    </label>
+    <label class="btn" for="file">Use my own video…</label>
+    <input id="file" type="file" accept="video/*" hidden>
+    <button id="play" class="btn btn-primary" type="button" disabled>⏸ Pause</button>
+    <div class="toggles" role="group" aria-label="Models">
+      <label><input type="checkbox" id="t-phase" checked> Work phases</label>
+      <label><input type="checkbox" id="t-ppe" checked> Workers &amp; PPE</label>
+      <label><input type="checkbox" id="t-mould" checked> Moulds</label>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="viewer">
+      <canvas id="view" width="1280" height="720" aria-label="Video with model detections"></canvas>
+      <div class="overlay" id="overlay">
+        <div>
+          <div id="ov-text">Loading models…</div>
+          <div class="bar"><i id="ov-bar"></i></div>
+          <div class="note" id="ov-sub" style="color:#ddd">First visit downloads the models (≈105&nbsp;MB); after that they load from your browser's cache.</div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="panel" aria-live="polite">
+      <section>
+        <h2>Work phase detected</h2>
+        <div class="phase-list" id="phases"><span class="none">—</span></div>
+      </section>
+      <section>
+        <h2>People &amp; PPE</h2>
+        <div class="stats">
+          <div class="stat"><b id="n-workers">–</b><small>workers</small></div>
+          <div class="stat"><b id="n-ppe">–</b><small>wearing hard hat</small></div>
+          <div class="stat"><b id="n-hats">–</b><small>hard hats</small></div>
+          <div class="stat"><b id="n-vests">–</b><small>hi-vis vests</small></div>
+        </div>
+      </section>
+      <section>
+        <h2>Moulds</h2>
+        <div class="stats"><div class="stat"><b id="n-moulds">–</b><small>moulds located</small></div></div>
+      </section>
+      <section class="tech">
+        <h2>Under the hood</h2>
+        <div><span>Engine</span><span id="engine">—</span></div>
+        <div><span>Inference / frame</span><span id="ms">—</span></div>
+        <div><span>Models ready</span><span id="ready">0 / 3</span></div>
+        <p class="note" id="cpu-note" hidden>Your browser has no WebGPU, so the models
+        run on the CPU and update every few seconds. Open this page in Chrome or Edge
+        on a laptop for near real-time speed.</p>
+      </section>
+    </aside>
+  </div>
+
+  <div class="explain">
+    <article>
+      <h3>Phase detection</h3>
+      <p>YOLO11m fine-tuned on this yard. Classifies the six production stages
+      (cleaning, rebar cage, pouring, finishing, curing, vacuum lifting) —
+      mAP50 0.98 on the site validation set.</p>
+    </article>
+    <article>
+      <h3>Workers &amp; PPE</h3>
+      <p>Detects each worker, hard hat and hi-vis vest. A worker counts as
+      wearing a hard hat when one is found on the top of their box.</p>
+    </article>
+    <article>
+      <h3>What's not shown here</h3>
+      <p>Timestamp OCR, mould-by-mould stage timing, Lean VA/NVA logic and
+      aerolift proximity run in the full pipeline — see their output in the
+      <a href="../demo/">results demo</a>.</p>
+    </article>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">
+    CE491 Interdisciplinary Design Project · Team 4 · with Afcons Infrastructure Ltd. ·
+    <a href="https://github.com/god-Krico/IDP">Source on GitHub</a>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var ORT_DIST = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+  var MODEL_BASE = "https://huggingface.co/god-Krico/idp-models/resolve/main/onnx/";
+  var CACHE = "idp-models-v1";
+  var SIZE = 640, NMS_IOU = 0.7;
+
+  // Load order: the two small models first so detection starts quickly.
+  var MODELS = {
+    ppe:   { file: "ppe.onnx",   mb: 12, nc: 3, conf: 0.3,  names: ["worker", "hard hat", "vest"] },
+    mould: { file: "mould.onnx", mb: 13, nc: 1, conf: 0.5,  names: ["mould"] },
+    phase: { file: "phase.onnx", mb: 80, nc: 6, conf: 0.3, 
+             names: ["Mould Cleaning", "Rebar Cage Placement", "Concrete Pouring",
+                     "Surface Finishing", "Curing", "Vacuum Lifting"] }
+  };
+  // Same colours as the dashboard (config.STAGE_COLORS).
+  var PHASE_COLORS = ["#3498db", "#d00000", "#4600b0", "#2ecc71", "#9b59b6", "#b2b900"];
+  var PPE_COLORS = ["#ffffff", "#ffd400", "#ff7a00"];
+  var MOULD_COLOR = "#00e5ff";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var view = $("view"), ctx = view.getContext("2d");
+  var video = document.createElement("video");
+  video.muted = true; video.loop = true; video.playsInline = true; video.crossOrigin = "anonymous";
+  video.playbackRate = 0.5;
+  var prep = document.createElement("canvas"); prep.width = prep.height = SIZE;
+  var frame = document.createElement("canvas");   // full-resolution snapshot
+  var fctx = frame.getContext("2d");
+  var pctx = prep.getContext("2d", { willReadFrequently: true });
+
+  var sessions = {}, engine = null, running = true, busy = false, readyCount = 0;
+
+  ort.env.wasm.wasmPaths = ORT_DIST;
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+
+  // ── model loading (with progress + Cache API so repeat visits are instant) ──
+  var loaded = {}, totalMb = 0;
+  Object.keys(MODELS).forEach(function (k) { totalMb += MODELS[k].mb; loaded[k] = 0; });
+
+  function setProgress() {
+    var got = 0;
+    Object.keys(loaded).forEach(function (k) { got += loaded[k]; });
+    var pct = Math.min(100, 100 * got / (totalMb * 1e6));
+    $("ov-bar").style.width = pct + "%";
+    if (readyCount > 0 && readyCount < 3) $("ready").textContent = readyCount + " / 3 · downloading " + Math.round(pct) + "%";
+  }
+
+  async function fetchModel(key) {
+    var url = MODEL_BASE + MODELS[key].file;
+    var cache = null;
+    try { cache = await caches.open(CACHE); } catch (e) { /* private mode etc. */ }
+    if (cache) {
+      var hit = await cache.match(url);
+      if (hit) { loaded[key] = MODELS[key].mb * 1e6; setProgress(); return new Uint8Array(await hit.arrayBuffer()); }
+    }
+    var res = await fetch(url);
+    if (!res.ok) throw new Error("HTTP " + res.status + " for " + MODELS[key].file);
+    var total = +res.headers.get("content-length") || MODELS[key].mb * 1e6;
+    var reader = res.body.getReader(), chunks = [], got = 0;
+    for (;;) {
+      var r = await reader.read();
+      if (r.done) break;
+      chunks.push(r.value); got += r.value.length;
+      loaded[key] = got / total * MODELS[key].mb * 1e6; setProgress();
+    }
+    var buf = new Uint8Array(got), off = 0;
+    chunks.forEach(function (c) { buf.set(c, off); off += c.length; });
+    if (cache) { try { await cache.put(url, new Response(buf.slice())); } catch (e) { /* quota */ } }
+    return buf;
+  }
+
+  async function createSession(bytes) {
+    if (engine !== "wasm" && navigator.gpu) {
+      try {
+        var s = await ort.InferenceSession.create(bytes, { executionProviders: ["webgpu"] });
+        engine = "webgpu"; return s;
+      } catch (e) { console.warn("WebGPU unavailable, falling back to WASM", e); }
+    }
+    engine = "wasm";
+    return ort.InferenceSession.create(bytes, { executionProviders: ["wasm"] });
+  }
+
+  async function loadAll() {
+    for (var key of Object.keys(MODELS)) {
+      try {
+        var bytes = await fetchModel(key);
+        sessions[key] = await createSession(bytes);
+        readyCount++;
+        $("ready").textContent = readyCount + " / 3";
+        $("engine").textContent = engine === "webgpu" ? "WebGPU (GPU)" : "WebAssembly (CPU)";
+        $("cpu-note").hidden = engine === "webgpu";
+        if (readyCount === 1) startVideo();
+      } catch (e) {
+        console.error(e);
+        $("overlay").hidden = false;
+        $("ov-text").textContent = "Couldn't load the " + key + " model (" + e.message + "). Check your connection and reload.";
+        return;
+      }
+    }
+    $("ready").textContent = "3 / 3";
+  }
+
+  // ── video ──
+  function startVideo() {
+    $("overlay").hidden = true;
+    loadClip($("clip").value);
+    $("play").disabled = false;
+    requestAnimationFrame(tick);
+  }
+  function loadClip(src) {
+    video.src = src;
+    video.playbackRate = 0.5;
+    video.play().catch(function () {});
+  }
+  $("clip").addEventListener("change", function (e) { loadClip(e.target.value); });
+  $("file").addEventListener("change", function (e) {
+    var f = e.target.files[0]; if (!f) return;
+    loadClip(URL.createObjectURL(f));
+  });
+  $("play").addEventListener("click", function () {
+    running = !running;
+    if (running) { video.play(); this.textContent = "⏸ Pause"; }
+    else { video.pause(); this.textContent = "▶ Play"; }
+  });
+
+  // ── preprocessing: letterbox to 640×640 like Ultralytics ──
+  function letterbox() {
+    var W = video.videoWidth, H = video.videoHeight;
+    var r = Math.min(SIZE / W, SIZE / H), nw = Math.round(W * r), nh = Math.round(H * r);
+    var px = Math.floor((SIZE - nw) / 2), py = Math.floor((SIZE - nh) / 2);
+    pctx.fillStyle = "rgb(114,114,114)"; pctx.fillRect(0, 0, SIZE, SIZE);
+    pctx.drawImage(video, px, py, nw, nh);
+    var d = pctx.getImageData(0, 0, SIZE, SIZE).data, n = SIZE * SIZE;
+    var f = new Float32Array(3 * n);
+    for (var i = 0; i < n; i++) {
+      f[i] = d[4 * i] / 255; f[n + i] = d[4 * i + 1] / 255; f[2 * n + i] = d[4 * i + 2] / 255;
+    }
+    return { tensor: new ort.Tensor("float32", f, [1, 3, SIZE, SIZE]), r: r, px: px, py: py };
+  }
+
+  // ── postprocessing: YOLO head [1, 4+nc(+mask), N] → boxes in video pixels ──
+  function decode(out, m, lb) {
+    var data = out.data, N = out.dims[2], boxes = [];
+    for (var i = 0; i < N; i++) {
+      var best = 0, cls = 0;
+      for (var c = 0; c < m.nc; c++) {
+        var s = data[(4 + c) * N + i];
+        if (s > best) { best = s; cls = c; }
+      }
+      if (best < m.conf) continue;
+      var cx = data[i], cy = data[N + i], w = data[2 * N + i], h = data[3 * N + i];
+      boxes.push({ cls: cls, score: best,
+        x1: (cx - w / 2 - lb.px) / lb.r, y1: (cy - h / 2 - lb.py) / lb.r,
+        x2: (cx + w / 2 - lb.px) / lb.r, y2: (cy + h / 2 - lb.py) / lb.r });
+    }
+    boxes.sort(function (a, b) { return b.score - a.score; });
+    var keep = [];
+    boxes.forEach(function (b) {
+      for (var k of keep) if (k.cls === b.cls && iou(k, b) > NMS_IOU) return;
+      keep.push(b);
+    });
+    return keep;
+  }
+  function iou(a, b) {
+    var ix = Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1));
+    var iy = Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+    var inter = ix * iy, u = (a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter;
+    return u > 0 ? inter / u : 0;
+  }
+
+  // ── drawing ──
+  function drawBox(b, color, label, scale, lw) {
+    var x = b.x1 * scale, y = b.y1 * scale, w = (b.x2 - b.x1) * scale, h = (b.y2 - b.y1) * scale;
+    ctx.lineWidth = lw; ctx.strokeStyle = color; ctx.strokeRect(x, y, w, h);
+    if (!label) return;
+    ctx.font = "600 15px system-ui, sans-serif";
+    var tw = ctx.measureText(label).width + 10;
+    var ly = y > 22 ? y - 22 : y;
+    ctx.fillStyle = color; ctx.fillRect(x, ly, tw, 22);
+    ctx.fillStyle = (color === "#ffffff" || color === "#ffd400" || color === MOULD_COLOR) ? "#000" : "#fff";
+    ctx.fillText(label, x + 5, ly + 16);
+  }
+
+  async function tick() {
+    requestAnimationFrame(tick);
+    if (busy || video.readyState < 2 || !video.videoWidth) return;
+    busy = true;
+    try {
+      if (frame.width !== video.videoWidth || frame.height !== video.videoHeight) {
+        view.width = frame.width = video.videoWidth; view.height = frame.height = video.videoHeight;
+      }
+      fctx.drawImage(video, 0, 0);
+      // Snapshot the frame first, so boxes always line up with the image shown.
+      var lb = letterbox();
+      var t0 = performance.now(), res = {};
+      var want = { phase: $("t-phase").checked, ppe: $("t-ppe").checked, mould: $("t-mould").checked };
+      for (var key of ["mould", "ppe", "phase"]) {
+        if (!sessions[key] || !want[key]) continue;
+        var s = sessions[key];
+        var out = await s.run({ [s.inputNames[0]]: lb.tensor });
+        res[key] = decode(out[s.outputNames[0]], MODELS[key], lb);
+      }
+      var ms = performance.now() - t0;
+      ctx.drawImage(frame, 0, 0);
+      render(res, 1, ms);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function render(res, scale, ms) {
+    var lw = Math.max(2, view.width / 450);
+    (res.mould || []).forEach(function (b) { drawBox(b, MOULD_COLOR, "mould", scale, lw); });
+    (res.phase || []).forEach(function (b) {
+      drawBox(b, PHASE_COLORS[b.cls], MODELS.phase.names[b.cls] + " " + Math.round(b.score * 100) + "%", scale, lw * 1.5);
+    });
+    var workers = [], hats = [], vests = [];
+    (res.ppe || []).forEach(function (b) {
+      (b.cls === 0 ? workers : b.cls === 1 ? hats : vests).push(b);
+      drawBox(b, PPE_COLORS[b.cls], b.cls === 0 ? "" : MODELS.ppe.names[b.cls], scale, lw * (b.cls === 0 ? 1 : .8));
+    });
+
+    // Side panel
+    var ph = $("phases");
+    if (!sessions.phase) ph.innerHTML = '<span class="none">Phase model still loading…</span>';
+    else if (!res.phase) ph.innerHTML = '<span class="none">Phase detection is off</span>';
+    else if (!res.phase.length) ph.innerHTML = '<span class="none">No active work phase in view</span>';
+    else {
+      var seen = {};
+      ph.innerHTML = res.phase.filter(function (b) { if (seen[b.cls]) return false; return seen[b.cls] = true; })
+        .map(function (b) {
+          return '<div class="phase"><i style="background:' + PHASE_COLORS[b.cls] + '"></i>' +
+            MODELS.phase.names[b.cls] + "<span>" + Math.round(b.score * 100) + "%</span></div>";
+        }).join("");
+    }
+    if (res.ppe) {
+      var withHat = workers.filter(function (w) {
+        var top = w.y1 + (w.y2 - w.y1) * 0.4;
+        return hats.some(function (h) {
+          var cx = (h.x1 + h.x2) / 2, cy = (h.y1 + h.y2) / 2;
+          return cx > w.x1 && cx < w.x2 && cy > w.y1 - (w.y2 - w.y1) * 0.15 && cy < top;
+        });
+      }).length;
+      $("n-workers").textContent = workers.length;
+      $("n-hats").textContent = hats.length;
+      $("n-vests").textContent = vests.length;
+      var el = $("n-ppe");
+      el.textContent = workers.length ? withHat + " / " + workers.length : "–";
+      el.className = workers.length && withHat < workers.length ? "ppe-warn" : "ppe-ok";
+    }
+    if (res.mould) $("n-moulds").textContent = res.mould.length;
+    $("ms").textContent = Math.round(ms) + " ms";
+  }
+
+  loadAll();
+})();
+</script>
+</body>
+</html>

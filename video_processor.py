@@ -59,6 +59,7 @@ def process_video(video_path, output_dir="output", frame_callback=None):
     processed_count = 0
     ocr_failures = 0
     last_date = None
+    last_good_ts = None   # last clock time OCR read successfully
 
     while True:
         ret, frame = cap.read()
@@ -71,9 +72,14 @@ def process_video(video_path, output_dir="output", frame_callback=None):
             if date_str is not None:
                 last_date = date_str
             if timestamp is None:
+                # Hold the last good clock reading. (Falling back to seconds
+                # into the video mixed two time scales: a missed read near the
+                # start logged stages at 00:03 in a recording that runs
+                # 15:34-19:22.) Frames before the first good read are skipped.
                 ocr_failures += 1
-                elapsed_sec = int(frame_idx / fps)
-                timestamp = seconds_to_timestamp(elapsed_sec)
+                timestamp = last_good_ts
+            else:
+                last_good_ts = timestamp
 
             # --- YOLO: detect stages ---
             results = model(frame, verbose=False, conf=DETECTION_CONFIDENCE_THRESHOLD)
@@ -102,7 +108,11 @@ def process_video(video_path, output_dir="output", frame_callback=None):
                         confidence_map[mould_idx] = conf
 
             # Commit frame — applies sliding window filter, returns confirmed detections only
-            frame_detections = tracker.end_frame(timestamp, confidence_map)
+            if timestamp is not None:
+                frame_detections = tracker.end_frame(timestamp, confidence_map)
+            else:
+                tracker.begin_frame()      # discard this frame's votes
+                frame_detections = []
 
             processed_count += 1
 
@@ -112,7 +122,7 @@ def process_video(video_path, output_dir="output", frame_callback=None):
                     "frame_idx": frame_idx,
                     "total_frames": total_frames,
                     "processed_count": processed_count,
-                    "timestamp": timestamp,
+                    "timestamp": timestamp or "--:--:--",
                     "date": last_date,
                     "detections": frame_detections,
                     "tracker": tracker,

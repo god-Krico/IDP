@@ -1,0 +1,11 @@
+Mould,#,Stage,Start,End,Duration
+Mould 1,1,Vacuum Lifting,16:50:04,16:59:15,9m 11s
+Mould 1,2,Mould Cleaning,17:08:33,18:03:55,55m 22s
+Mould 1,3,Rebar Cage Placement,18:42:05,18:42:45,0m 40s
+Mould 2,1,Vacuum Lifting,17:02:45,17:03:55,1m 10s
+Mould 2,2,Mould Cleaning,17:07:05,18:12:40,65m 35s
+Mould 2,3,Rebar Cage Placement,18:43:25,18:45:12,1m 47s
+Mould 3,1,Surface Finishing,15:37:10,16:54:43,77m 33s
+Mould 3,2,Vacuum Lifting,17:07:15,17:08:05,0m 50s
+Mould 3,3,Mould Cleaning,17:23:15,18:19:15,56m 0s
+Mould 3,4,Rebar Cage Placement,18:47:02,18:47:45,0m 43s

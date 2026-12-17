@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results demo · Casting Yard Monitor</title>
+<meta name="description" content="Real output of the casting-yard computer vision pipeline: time-cycle sheet, Lean productivity breakdown and safety log.">
+<style>
+  :root {
+    --plane: #f9f9f7; --card: #ffffff; --text: #0b0b0b; --text-2: #52514e;
+    --muted: #898781; --line: #e1e0d9; --accent: #184f95; --accent-bg: #e8eff9;
+    --radius: 10px; --maxw: 1180px;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--plane); color: var(--text); font: 15px/1.55 var(--sans); }
+  a { color: var(--accent); }
+  code { font-family: var(--mono); font-size: .9em; }
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 16px; }
+
+  header.top { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+  header.top .wrap { display: flex; align-items: center; gap: 12px; min-height: 56px; flex-wrap: wrap; }
+  .brand { font-weight: 650; text-decoration: none; color: var(--text); margin-right: auto; }
+  .btn { display: inline-block; padding: 7px 14px; border-radius: 8px; text-decoration: none; font-weight: 550; font-size: 14px; border: 1px solid var(--line); color: var(--text); background: var(--card); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .intro { padding: 28px 0 8px; }
+  .intro h1 { font-size: clamp(24px, 4vw, 34px); line-height: 1.15; margin: 0 0 8px; letter-spacing: -.01em; }
+  .intro p { margin: 0; color: var(--text-2); max-width: 70ch; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); background: var(--accent-bg); padding: 3px 8px; border-radius: 999px; margin-bottom: 10px; }
+
+  nav.main { position: sticky; top: 56px; z-index: 9; background: var(--plane); padding: 14px 0 0; border-bottom: 1px solid var(--line); }
+  .tablist { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .tablist button { font: inherit; font-weight: 550; padding: 9px 14px; border: 0; background: none; color: var(--text-2); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+  .tablist button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+  .tablist button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  main { padding: 8px 0 60px; }
+  main h2 { font-size: 22px; margin: 24px 0 12px; }
+  main h3 { font-size: 18px; margin: 22px 0 8px; }
+  main h4 { font-size: 16px; margin: 26px 0 8px; }
+  .clip { margin: 0 0 8px; }
+  .clip video { width: 100%; border-radius: var(--radius); background: #000; display: block; aspect-ratio: 16/9; }
+  figure { margin: 0 0 12px; }
+  figure img { width: 100%; height: auto; border-radius: var(--radius); display: block; border: 1px solid var(--line); }
+  figcaption, .cap { color: var(--muted); font-size: 13px; margin: 6px 0; }
+
+  .cols { display: grid; gap: 14px; margin: 8px 0; }
+  .col { min-width: 0; }
+  @media (max-width: 720px) { .cols { grid-template-columns: 1fr !important; } }
+
+  .metric { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; height: 100%; }
+  .m-label { color: var(--text-2); font-size: 13px; }
+  .m-value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere; }
+  .m-delta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+  .chart { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin: 8px 0; overflow: hidden; }
+  .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin: 8px 0; }
+  table.df { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  table.df th, table.df td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  table.df th { background: #f4f4f1; font-weight: 600; }
+  table.df tr:last-child td { border-bottom: 0; }
+
+  .note { border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 14px; background: var(--accent-bg); }
+  .note-ok { background: #e7f5ec; } .note-warn { background: #fdf3dc; } .note-err { background: #fbe7e6; }
+  .md p { margin: 6px 0; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; margin: 10px 0; }
+  summary { cursor: pointer; font-weight: 550; }
+  .subtabs { margin: 8px 0; }
+  .subtabs .tablist { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  pre.log { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto; font: 12px/1.5 var(--mono); white-space: pre-wrap; }
+  a.dl { display: inline-block; margin: 6px 8px 6px 0; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-decoration: none; font-size: 13.5px; font-weight: 550; }
+  /* Interactive-only controls from the live app have no effect here */
+  .md button, .col button { display: none; }
+
+  footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; padding: 20px 0 40px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../">Casting Yard Monitor</a>
+    <a class="btn" href="../">Project site</a>
+    <a class="btn btn-primary" href="../live/">Watch it live</a>
+  </div>
+</header>
+
+<div class="wrap intro">
+  <span class="badge">Results demo</span>
+  <h1>The pipeline's real output, on real yard footage</h1>
+  <p>
+    Everything below was produced by the dashboard's three analyses on
+    <code>TLC1.MP4</code>, a full casting-cycle recording from the Afcons
+    casting yard, recorded 28 03 2026. The charts and tables are the dashboard's own,
+    exported as they appeared after the run — hover any chart for values.
+  </p>
+</div>
+
+<nav class="main" aria-label="Analyses">
+  <div class="wrap"><div class="tablist" role="tablist"><button role="tab" aria-selected="true" data-target="sec-progress">Progress &amp; time-cycle</button><button role="tab" aria-selected="false" data-target="sec-productivity">Worker productivity</button><button role="tab" aria-selected="false" data-target="sec-safety">Safety</button></div></div>
+</nav>
+
+<main class="wrap">
+<section class="pane" id="sec-progress"><h2>Progress &amp; time-cycle</h2><figure class="clip"><video src="assets/progress.mp4" poster="assets/progress_poster.jpg" controls muted loop playsinline preload="none"></video><figcaption>Model output on <code>TLC1.MP4</code>, sped up — every box and label is drawn by the pipeline.</figcaption></figure><div class="md"><p><strong>Date:</strong> 28 03 2026</p></div><h4>Latest Mould Status</h4><div class="cols" style="grid-template-columns:1fr 1fr 1fr"><div class="col"><div class="metric"><div class="m-label">Mould 1</div><div class="m-value">Rebar Cage Placement</div><div class="m-delta">Since 18:42:05</div></div></div><div class="col"><div class="metric"><div class="m-label">Mould 2</div><div class="m-value">Rebar Cage Placement</div><div class="m-delta">Since 18:43:25</div></div></div><div class="col"><div class="metric"><div class="m-label">Mould 3</div><div class="m-value">Rebar Cage Placement</div><div class="m-delta">Since 18:47:02</div></div></div></div><h4>Segments Completed (Mould-wise)</h4><div class="cols" style="grid-template-columns:1fr 1fr 1fr"><div class="col"><div class="metric"><div class="m-label">Mould 1</div><div class="m-value">1 Segment</div></div></div><div class="col"><div class="metric"><div class="m-label">Mould 2</div><div class="m-value">1 Segment</div></div></div><div class="col"><div class="metric"><div class="m-label">Mould 3</div><div class="m-value">1 Segment</div></div></div></div><details><summary>Processing Metadata</summary><div class="cols" style="grid-template-columns:1fr 1fr 1fr 1fr"><div class="col"><div class="metric"><div class="m-label">Frames Processed</div><div class="m-value">14,014</div></div></div><div class="col"><div class="metric"><div class="m-label">Resolution</div><div class="m-value">1920x1080</div></div></div><div class="col"><div class="metric"><div class="m-label">FPS</div><div class="m-value">30.0</div></div></div><div class="col"><div class="metric"><div class="m-label">OCR Failures</div><div class="m-value">1184</div></div></div></div><div class="md"><p><strong>Auto-detected Mould Centroids:</strong></p></div><div class="cols" style="grid-template-columns:1fr 1fr 1fr"><div class="col"><div class="md"><p>Mould 1: <code>(0.091, 0.286)</code></p></div></div><div class="col"><div class="md"><p>Mould 2: <code>(0.397, 0.286)</code></p></div></div><div class="col"><div class="md"><p>Mould 3: <code>(0.717, 0.393)</code></p></div></div></div></details><h4>Activity Timeline</h4><div class="chart" data-fig="0" style="height:250px"></div><div class="cols" style="grid-template-columns:1fr 1fr"><div class="col"><div class="chart" data-fig="1" style="height:350px"></div></div><div class="col"><div class="chart" data-fig="2" style="height:280px"></div></div></div><h4>Detailed Progress Report</h4><div class="table-wrap"><table class="dataframe df">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Mould</th>
+      <th>#</th>
+      <th>Stage</th>
+      <th>Start</th>
+      <th>End</th>
+      <th>Duration</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Mould 1</td>
+      <td>1</td>
+      <td>Vacuum Lifting</td>
+      <td>16:50:04</td>
+      <td>16:59:15</td>
+      <td>9m 11s</td>
+    </tr>
+    <tr>
+      <td>Mould 1</td>
+      <td>2</td>
+      <td>Mould Cleaning</td>
+      <td>17:08:33</td>
+      <td>18:03:55</td>
+      <td>55m 22s</td>
+    </tr>
+    <tr>
+      <td>Mould 1</td>
+      <td>3</td>
+      <td>Rebar Cage Placement</td>
+      <td>18:42:05</td>
+      <td>18:42:45</td>
+      <td>0m 40s</td>
+    </tr>
+    <tr>
+      <td>Mould 2</td>
+      <td>1</td>
+      <td>Vacuum Lifting</td>
+      <td>17:02:45</td>
+      <td>17:03:55</td>
+      <td>1m 10s</td>
+    </tr>
+    <tr>
+      <td>Mould 2</td>
+      <td>2</td>
+      <td>Mould Cleaning</td>
+      <td>17:07:05</td>
+      <td>18:12:40</td>
+      <td>65m 35s</td>
+    </tr>
+    <tr>
+      <td>Mould 2</td>
+      <td>3</td>
+      <td>Rebar Cage Placement</td>
+      <td>18:43:25</td>
+      <td>18:45:12</td>
+      <td>1m 47s</td>
+    </tr>
+    <tr>
+      <td>Mould 3</td>
+      <td>1</td>
+      <td>Surface Finishing</td>
+      <td>15:37:10</td>
+      <td>16:54:43</td>
+      <td>77m 33s</td>
+    </tr>
+    <tr>
+      <td>Mould 3</td>
+      <td>2</td>
+      <td>Vacuum Lifting</td>
+      <td>17:07:15</td>
+      <td>17:08:05</td>
+      <td>0m 50s</td>
+    </tr>
+    <tr>
+      <td>Mould 3</td>
+      <td>3</td>
+      <td>Mould Cleaning</td>
+      <td>17:23:15</td>
+      <td>18:19:15</td>
+      <td>56m 0s</td>
+    </tr>
+    <tr>
+      <td>Mould 3</td>
+      <td>4</td>
+      <td>Rebar Cage Placement</td>
+      <td>18:47:02</td>
+      <td>18:47:45</td>
+      <td>0m 43s</td>
+    </tr>
+  </tbody>
+</table></div><a class="dl" href="files/mould_progress_report.csv" download>⬇ Download Report (CSV)</a><hr><h4>Export to Primavera P6</h4><div class="cols" style="grid-template-columns:2fr 3fr"><div class="col"></div><div class="col"><div class="note note-info">Recording date from OCR: <strong>28 March 2026</strong></div></div></div><h4>Per-Mould Breakdown</h4><div class="subtabs"><div class="tablist" role="tablist"><button role="tab" aria-selected="true" data-target="t1-0">Mould 1</button><button role="tab" aria-selected="false" data-target="t1-1">Mould 2</button><button role="tab" aria-selected="false" data-target="t1-2">Mould 3</button></div><div class="pane" id="t1-0"><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #b2b900;background:#f8f9fa;border-radius:4px;"><strong>Vacuum Lifting</strong> &mdash; 16:50:04 to 16:59:15 <em>(9.2 min)</em></div></div><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #3498db;background:#f8f9fa;border-radius:4px;"><strong>Mould Cleaning</strong> &mdash; 17:08:33 to 18:03:55 <em>(55.4 min)</em></div></div><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #d00000;background:#f8f9fa;border-radius:4px;"><strong>Rebar Cage Placement</strong> &mdash; 18:42:05 to 18:42:45 <em>(0.7 min)</em></div></div></div><div class="pane" id="t1-1" hidden><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #b2b900;background:#f8f9fa;border-radius:4px;"><strong>Vacuum Lifting</strong> &mdash; 17:02:45 to 17:03:55 <em>(1.2 min)</em></div></div><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #3498db;background:#f8f9fa;border-radius:4px;"><strong>Mould Cleaning</strong> &mdash; 17:07:05 to 18:12:40 <em>(65.6 min)</em></div></div><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #d00000;background:#f8f9fa;border-radius:4px;"><strong>Rebar Cage Placement</strong> &mdash; 18:43:25 to 18:45:12 <em>(1.8 min)</em></div></div></div><div class="pane" id="t1-2" hidden><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #2ecc71;background:#f8f9fa;border-radius:4px;"><strong>Surface Finishing</strong> &mdash; 15:37:10 to 16:54:43 <em>(77.5 min)</em></div></div><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #b2b900;background:#f8f9fa;border-radius:4px;"><strong>Vacuum Lifting</strong> &mdash; 17:07:15 to 17:08:05 <em>(0.8 min)</em></div></div><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #3498db;background:#f8f9fa;border-radius:4px;"><strong>Mould Cleaning</strong> &mdash; 17:23:15 to 18:19:15 <em>(56.0 min)</em></div></div><div class="md"><div style="padding:8px;margin:4px 0;border-left:4px solid #d00000;background:#f8f9fa;border-radius:4px;"><strong>Rebar Cage Placement</strong> &mdash; 18:47:02 to 18:47:45 <em>(0.7 min)</em></div></div></div></div></section><section class="pane" id="sec-productivity" hidden><h2>Worker productivity</h2><figure class="clip"><video src="assets/productivity.mp4" poster="assets/productivity_poster.jpg" controls muted loop playsinline preload="none"></video><figcaption>Model output on <code>TLC1.MP4</code>, sped up — every box and label is drawn by the pipeline.</figcaption></figure><div class="cols" style="grid-template-columns:1fr 1fr 1fr 1fr"><div class="col"><div class="metric"><div class="m-label">Value-Adding (VA)</div><div class="m-value">2.2%</div></div></div><div class="col"><div class="metric"><div class="m-label">Necessary NVA (NVAN)</div><div class="m-value">12.8%</div></div></div><div class="col"><div class="metric"><div class="m-label">Non-Value Adding (NVA)</div><div class="m-value">85.1%</div></div></div><div class="col"><div class="metric"><div class="m-label">Unique Workers Tracked</div><div class="m-value">359</div></div></div></div><h4>Crew Balance Timeline</h4><div class="chart" data-fig="3" style="height:280px"></div><h4>Lean Activity Distribution</h4><div class="chart" data-fig="4" style="height:360px"></div><h4>Per-Mould Lean Summary</h4><div class="table-wrap"><table class="dataframe df">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Mould</th>
+      <th>VA %</th>
+      <th>NVAN %</th>
+      <th>NVA %</th>
+      <th>VA Frames</th>
+      <th>NVAN Frames</th>
+      <th>NVA Frames</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Mould 0</td>
+      <td>4.5%</td>
+      <td>6.0%</td>
+      <td>89.5%</td>
+      <td>104</td>
+      <td>141</td>
+      <td>2090</td>
+    </tr>
+    <tr>
+      <td>Mould 1</td>
+      <td>1.1%</td>
+      <td>15.6%</td>
+      <td>83.3%</td>
+      <td>25</td>
+      <td>364</td>
+      <td>1946</td>
+    </tr>
+    <tr>
+      <td>Mould 2</td>
+      <td>0.9%</td>
+      <td>16.7%</td>
+      <td>82.4%</td>
+      <td>22</td>
+      <td>390</td>
+      <td>1923</td>
+    </tr>
+  </tbody>
+</table></div><div class="cols" style="grid-template-columns:1fr 1fr"><div class="col"><h4>Motion Heatmap</h4><figure><img src="assets/productivity_heatmap.jpg" alt="Worker movement concentration" ><figcaption>Worker movement concentration</figcaption></figure></div><div class="col"><h4>Spaghetti Diagram</h4><figure><img src="assets/productivity_spaghetti.jpg" alt="Worker movement paths (colour per ID)" ><figcaption>Worker movement paths (colour per ID)</figcaption></figure></div></div><h4>Phase Breakdown (per Mould)</h4><div class="subtabs"><div class="tablist" role="tablist"><button role="tab" aria-selected="true" data-target="t2-0">Mould 0</button><button role="tab" aria-selected="false" data-target="t2-1">Mould 1</button><button role="tab" aria-selected="false" data-target="t2-2">Mould 2</button></div><div class="pane" id="t2-0"><div class="table-wrap"><table class="dataframe df">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Phase</th>
+      <th>Lean</th>
+      <th>Frames</th>
+      <th>Real-World Time (min)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>idle</td>
+      <td>NVA</td>
+      <td>2090</td>
+      <td>209.0</td>
+    </tr>
+    <tr>
+      <td>Active (Unclassified Phase)</td>
+      <td>NVAN</td>
+      <td>119</td>
+      <td>11.9</td>
+    </tr>
+    <tr>
+      <td>vacuum_lifting</td>
+      <td>VA</td>
+      <td>94</td>
+      <td>9.4</td>
+    </tr>
+    <tr>
+      <td>mould_cleaning</td>
+      <td>NVAN</td>
+      <td>22</td>
+      <td>2.2</td>
+    </tr>
+    <tr>
+      <td>rebar_cage_placement</td>
+      <td>VA</td>
+      <td>10</td>
+      <td>1.0</td>
+    </tr>
+  </tbody>
+</table></div></div><div class="pane" id="t2-1" hidden><div class="table-wrap"><table class="dataframe df">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Phase</th>
+      <th>Lean</th>
+      <th>Frames</th>
+      <th>Real-World Time (min)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>idle</td>
+      <td>NVA</td>
+      <td>1946</td>
+      <td>194.6</td>
+    </tr>
+    <tr>
+      <td>Active (Unclassified Phase)</td>
+      <td>NVAN</td>
+      <td>266</td>
+      <td>26.6</td>
+    </tr>
+    <tr>
+      <td>mould_cleaning</td>
+      <td>NVAN</td>
+      <td>98</td>
+      <td>9.8</td>
+    </tr>
+    <tr>
+      <td>vacuum_lifting</td>
+      <td>VA</td>
+      <td>14</td>
+      <td>1.4</td>
+    </tr>
+    <tr>
+      <td>rebar_cage_placement</td>
+      <td>VA</td>
+      <td>11</td>
+      <td>1.1</td>
+    </tr>
+  </tbody>
+</table></div></div><div class="pane" id="t2-2" hidden><div class="table-wrap"><table class="dataframe df">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Phase</th>
+      <th>Lean</th>
+      <th>Frames</th>
+      <th>Real-World Time (min)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>idle</td>
+      <td>NVA</td>
+      <td>1923</td>
+      <td>192.3</td>
+    </tr>
+    <tr>
+      <td>Active (Unclassified Phase)</td>
+      <td>NVAN</td>
+      <td>332</td>
+      <td>33.2</td>
+    </tr>
+    <tr>
+      <td>mould_cleaning</td>
+      <td>NVAN</td>
+      <td>58</td>
+      <td>5.8</td>
+    </tr>
+    <tr>
+      <td>rebar_cage_placement</td>
+      <td>VA</td>
+      <td>17</td>
+      <td>1.7</td>
+    </tr>
+    <tr>
+      <td>surface_finishing</td>
+      <td>VA</td>
+      <td>4</td>
+      <td>0.4</td>
+    </tr>
+    <tr>
+      <td>vacuum_lifting</td>
+      <td>VA</td>
+      <td>1</td>
+      <td>0.1</td>
+    </tr>
+  </tbody>
+</table></div></div></div></section><section class="pane" id="sec-safety" hidden><h2>Safety</h2><figure class="clip"><video src="assets/safety.mp4" poster="assets/safety_poster.jpg" controls muted loop playsinline preload="none"></video><figcaption>Model output on <code>TLC1.MP4</code>, sped up — every box and label is drawn by the pipeline.</figcaption></figure><div class="md"><div style="padding:14px;border-radius:8px;background:#22cc5522;border:2px solid #22cc55;text-align:center;margin-bottom:16px;"><span style="font-size:13px;color:#22cc55;">SITE SAFETY INDEX</span><br/><span style="font-size:40px;font-weight:bold;color:#22cc55;">19/100</span>&nbsp;&nbsp;<span style="font-size:18px;color:#22cc55;">LOW SAFETY INDEX </span></div></div><div class="md"><div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;margin-bottom:8px;"><div style="background:#1a1a1a;border-radius:8px;padding:16px;text-align:center;border-top:3px solid #ffffff;"><div style="font-size:12px;color:#aaa;margin-bottom:6px;">Caution Events</div><div style="font-size:32px;font-weight:bold;color:#ffffff;">15</div></div><div style="background:#1a1a1a;border-radius:8px;padding:16px;text-align:center;border-top:3px solid #ffffff;"><div style="font-size:12px;color:#aaa;margin-bottom:6px;">Warning Events</div><div style="font-size:32px;font-weight:bold;color:#ffffff;">2</div></div><div style="background:#1a1a1a;border-radius:8px;padding:16px;text-align:center;border-top:3px solid #ffffff;"><div style="font-size:12px;color:#aaa;margin-bottom:6px;">No PPE</div><div style="font-size:32px;font-weight:bold;color:#ffffff;">19</div></div><div style="background:#1a1a1a;border-radius:8px;padding:16px;text-align:center;border-top:3px solid #ffffff;"><div style="font-size:12px;color:#aaa;margin-bottom:6px;">PPE Compliance</div><div style="font-size:32px;font-weight:bold;color:#ffffff;">99.5%</div></div></div></div><hr><h4>Calibration &amp; Video Info</h4><div class="cols" style="grid-template-columns:1fr 1fr 1fr 1fr"><div class="col"><div class="metric"><div class="m-label">Camera</div><div class="m-value">Camera 1</div></div></div><div class="col"><div class="metric"><div class="m-label">Resolution</div><div class="m-value">1920x1080</div></div></div><div class="col"><div class="metric"><div class="m-label">Calibration</div><div class="m-value">44.5 px/m</div></div></div><div class="col"><div class="metric"><div class="m-label">Scale Y</div><div class="m-value">1.0</div></div></div></div><p class="cap">Camera: Camera 1 - TLC Overhead (1920x1080) | Duration: 7.8 min | FPS: 30.0</p><div class="cols" style="grid-template-columns:1fr 1fr 1fr"><div class="col"><div class="metric"><div class="m-label">Duration Analysed</div><div class="m-value">7.8 min</div></div></div><div class="col"><div class="metric"><div class="m-label">Aerolift Active Time</div><div class="m-value">37.5 s (0.6 min)</div></div></div><div class="col"><div class="metric"><div class="m-label">Aerolift Active %</div><div class="m-value">8.0%</div></div></div></div><hr><h4>Camera Detection Mode</h4><div class="md"><div style="padding:12px;border-radius:8px;background:#0d1a2e;border-left:4px solid #4488ff;"><strong style="color:#4488ff;">TLC Overhead Camera</strong><br/><span style="color:#aaa;font-size:13px;">Uses <strong>yolov8m only</strong> at confidence 0.55. PPE model and proximity model person sources are disabled to avoid false positives from structural elements visible in the overhead angle.</span></div></div><hr><h4>Key Detection Frames</h4><div class="cols" style="grid-template-columns:1fr 1fr"><div class="col"><div class="md"><p><strong>Zone Boundary</strong></p></div><p class="cap">First frame with aerolift zones drawn — Red &lt;0.6m  Orange 0.6-2m  Green 2-4m</p><figure><img src="assets/safety_zone_boundary.jpg" alt="" ></figure></div><div class="col"><div class="md"><p><strong>Peak Workers — 8 detected</strong></p></div><p class="cap">Frame with most simultaneous workers in work zone</p><figure><img src="assets/safety_best_frame.jpg" alt="" ></figure></div></div><div class="md"></div><div class="cols" style="grid-template-columns:1fr 1fr"><div class="col"><div class="md"><p><strong>Max No-PPE — 2 workers without PPE</strong></p></div><p class="cap">Frame where the most workers were simultaneously detected without PPE</p><figure><img src="assets/safety_no_ppe_frame.jpg" alt="" ></figure></div><div class="col"><div class="md"><p><strong>Max Caution — 2 workers in caution zone</strong></p></div><p class="cap">Frame where the most workers were simultaneously inside 0.6m of aerolift</p><figure><img src="assets/safety_caution_frame.jpg" alt="" ></figure></div></div><hr><h4>PPE Compliance Over Time</h4><div class="chart" data-fig="5" style="height:240px"></div><p class="cap">Drops below 80% indicate periods workers removed or lost PPE.</p><hr><h4>Worker Dwell Time in Proximity Zones</h4><div class="cols" style="grid-template-columns:1fr 1fr"><div class="col"><div class="md"><div style="padding:12px;border-radius:8px;background:#1a0000;border-left:4px solid #ff9900;"><div style="font-size:12px;color:#aaa;">Total time in Caution Zone (&lt;0.6m)</div><div style="font-size:28px;font-weight:bold;color:#ff9900;">27.5 s</div><div style="font-size:12px;color:#888;">(0.5 min)</div><div style="font-size:11px;color:#666;margin-top:4px;">Cumulative seconds all workers spent within 0.6m of aerolift</div></div></div></div><div class="col"><div class="md"><div style="padding:12px;border-radius:8px;background:#1a1000;border-left:4px solid #22cc55;"><div style="font-size:12px;color:#aaa;">Total time in Warning Zone (0.6-2m)</div><div style="font-size:28px;font-weight:bold;color:#22cc55;">5.7 s</div><div style="font-size:12px;color:#888;">(0.1 min)</div><div style="font-size:11px;color:#666;margin-top:4px;">Cumulative seconds all workers spent within 0.6-2m of aerolift</div></div></div></div></div><hr><div class="cols" style="grid-template-columns:1fr 1fr"><div class="col"><h4>Worker Zone Distribution</h4><div class="chart" data-fig="6" style="height:280px"></div></div><div class="col"><h4>Zone Event Counts</h4><div class="chart" data-fig="7" style="height:280px"></div></div></div><div class="cols" style="grid-template-columns:1fr 1fr"><div class="col"><h4>PPE Compliance Rate</h4><div class="md"><div style="background:#333;border-radius:6px;height:22px;margin-bottom:6px;"><div style="background:#22cc55;width:99%;height:22px;border-radius:6px;"></div></div>
+<div style="font-size:30px;font-weight:bold;color:#22cc55;">99.5%</div></div><p class="cap">Helmet OR vest detected = compliant. Workers too small to judge = excluded.</p></div><div class="col"><h4>Proximity to Aerolift</h4><div class="md"><div style="padding:8px;border-radius:6px;background:#1a0a0a;border-left:3px solid #cc0000;margin-bottom:8px;"><div style="font-size:10px;color:#aaa;">Closest Ever Recorded</div><div style="font-size:26px;font-weight:bold;color:#cc0000;">49 cm</div><div style="font-size:10px;color:#666;">at 2m55s</div></div>
+<div style="font-size:10px;color:#aaa;margin-bottom:4px;">Typical distance gauge  (0m = caution  2m = warning  4m = safe)</div>
+<div style="display:flex;gap:2px;height:12px;border-radius:4px;overflow:hidden;margin-bottom:4px;">  <div style="width:15%;background:#3a0000;border-radius:3px 0 0 3px;overflow:hidden;">    <div style="width:100%;height:100%;background:#cc0000;"></div></div>  <div style="width:35%;background:#2a1800;overflow:hidden;">    <div style="width:100%;height:100%;background:#ff9900;"></div></div>  <div style="width:50%;background:#001a00;border-radius:0 3px 3px 0;overflow:hidden;">    <div style="width:100%;height:100%;background:#22cc55;"></div></div></div>
+<div style="position:relative;height:18px;margin-top:4px;font-size:10px;">  <span style="position:absolute;left:0%;color:#cc0000;">0m</span>  <span style="position:absolute;left:15%;transform:translateX(-50%);color:#ff9900;">0.6m</span>  <span style="position:absolute;left:50%;transform:translateX(-50%);color:#22cc55;">2m</span>  <span style="position:absolute;right:0%;color:#22cc55;">4m</span></div></div><div class="note note-err">Worker entered caution zone — review event log for details.</div></div></div><hr><h4>Workers in Each Zone — Over Time</h4><div class="chart" data-fig="8" style="height:260px"></div><p class="cap">Number of workers simultaneously in each proximity zone. Peaks in red/orange indicate high-risk periods.</p><a class="dl" href="files/zone_count_timeline.csv" download>⬇ Zone Count Timeline (CSV)</a><hr><h4>Worker Distance to Aerolift — Full Timeline</h4><div class="chart" data-fig="9" style="height:280px"></div><a class="dl" href="files/proximity_timeline.csv" download>⬇ Proximity Timeline (CSV)</a><h4>Incident Heatmap — Events Per Minute</h4><div class="chart" data-fig="10" style="height:280px"></div><p class="cap">Peak incident minute: <strong>2m</strong> with 12 total events (10 caution + 2 warning)</p><a class="dl" href="files/incident_heatmap.csv" download>⬇ Incident Heatmap (CSV)</a><hr><h4>Workers On-Site Per Minute</h4><div class="chart" data-fig="11" style="height:220px"></div><hr><h4>Summary Statistics</h4><div class="table-wrap"><table class="dataframe df">
+  <thead>
+    <tr style="text-align: right;">
+      <th>Metric</th>
+      <th>Value</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Duration Analysed</td>
+      <td>7.8 min</td>
+    </tr>
+    <tr>
+      <td>Camera / Resolution</td>
+      <td>Camera 1 - TLC Overhead (1920x1080) | 1920x1080</td>
+    </tr>
+    <tr>
+      <td>Calibration (px/m)</td>
+      <td>44.5 px/m  (ScaleY=1.0)</td>
+    </tr>
+    <tr>
+      <td>Caution Rate</td>
+      <td>1.92 events/min</td>
+    </tr>
+    <tr>
+      <td>Warning Rate</td>
+      <td>0.26 events/min</td>
+    </tr>
+    <tr>
+      <td>PPE Compliance</td>
+      <td>99.5%</td>
+    </tr>
+    <tr>
+      <td>Closest Ever (real min)</td>
+      <td>49 cm at 2m55s</td>
+    </tr>
+    <tr>
+      <td>Caution Zone Workers</td>
+      <td>63</td>
+    </tr>
+    <tr>
+      <td>Warning Zone Workers</td>
+      <td>6</td>
+    </tr>
+    <tr>
+      <td>Safe Zone Workers</td>
+      <td>45</td>
+    </tr>
+    <tr>
+      <td>Total Caution Events</td>
+      <td>15</td>
+    </tr>
+    <tr>
+      <td>Total Warning Events</td>
+      <td>2</td>
+    </tr>
+    <tr>
+      <td>Total No-PPE</td>
+      <td>19</td>
+    </tr>
+    <tr>
+      <td>Frames Processed</td>
+      <td>14,014</td>
+    </tr>
+    <tr>
+      <td>Site Safety Index</td>
+      <td>19/100 — LOW SAFETY INDEX</td>
+    </tr>
+  </tbody>
+</table></div><div class="cols" style="grid-template-columns:1fr 1fr"><div class="col"><a class="dl" href="files/safety_summary.csv" download>⬇ Summary Table (CSV)</a></div><div class="col"><a class="dl" href="files/safety_summary.txt" download>⬇ Summary (TXT)</a></div></div><hr><h4>Event Log</h4><div class="subtabs"><div class="tablist" role="tablist"><button role="tab" aria-selected="true" data-target="t3-0">All (17)</button><button role="tab" aria-selected="false" data-target="t3-1">Caution (15)</button><button role="tab" aria-selected="false" data-target="t3-2">Warning (2)</button></div><div class="pane" id="t3-0"><label class="cap">All events</label><pre class="log">[2m25s] CAUTION 30cm  PPE OK
+[2m26s] CAUTION 30cm  PPE OK
+[2m28s] CAUTION 30cm  PPE OK
+[2m29s] CAUTION 30cm  PPE OK
+[2m29s] WARNING 1.7m  PPE OK
+[2m46s] CAUTION 30cm  PPE OK
+[2m54s] WARNING 1.4m  PPE OK
+[2m55s] CAUTION 30cm  PPE OK
+[2m57s] CAUTION 30cm  PPE OK
+[2m57s] CAUTION 30cm  PPE OK
+[2m57s] CAUTION 30cm  PPE OK
+[2m57s] CAUTION 30cm  PPE OK
+[3m00s] CAUTION 30cm  PPE OK
+[3m01s] CAUTION 30cm  PPE OK
+[3m07s] CAUTION 30cm  PPE OK
+[3m07s] CAUTION 20cm  PPE OK
+[3m10s] CAUTION 20cm  PPE OK</pre></div><div class="pane" id="t3-1" hidden><label class="cap">Caution events</label><pre class="log">[2m25s] CAUTION 30cm  PPE OK
+[2m26s] CAUTION 30cm  PPE OK
+[2m28s] CAUTION 30cm  PPE OK
+[2m29s] CAUTION 30cm  PPE OK
+[2m46s] CAUTION 30cm  PPE OK
+[2m55s] CAUTION 30cm  PPE OK
+[2m57s] CAUTION 30cm  PPE OK
+[2m57s] CAUTION 30cm  PPE OK
+[2m57s] CAUTION 30cm  PPE OK
+[2m57s] CAUTION 30cm  PPE OK
+[3m00s] CAUTION 30cm  PPE OK
+[3m01s] CAUTION 30cm  PPE OK
+[3m07s] CAUTION 30cm  PPE OK
+[3m07s] CAUTION 20cm  PPE OK
+[3m10s] CAUTION 20cm  PPE OK</pre></div><div class="pane" id="t3-2" hidden><label class="cap">Warning events</label><pre class="log">[2m29s] WARNING 1.7m  PPE OK
+[2m54s] WARNING 1.4m  PPE OK</pre></div></div><div class="cols" style="grid-template-columns:1fr 1fr"><div class="col"><a class="dl" href="files/safety_events.csv" download>⬇ Event Log (CSV)</a></div><div class="col"><a class="dl" href="files/safety_events.txt" download>⬇ Event Log (TXT)</a></div></div></section>
+</main>
+
+<footer>
+  <div class="wrap">
+    CE491 Interdisciplinary Design Project · Team 4 · with Afcons Infrastructure Ltd. ·
+    <a href="https://github.com/god-Krico/IDP">Source on GitHub</a>
+  </div>
+</footer>
+
+<script src="assets/plotly.min.js"></script>
+<script>
+(function () {
+  var figs = null, pending = [];
+  var CONFIG = { responsive: true, displaylogo: false,
+                 modeBarButtonsToRemove: ["select2d", "lasso2d"] };
+
+  function visible(el) { return el.offsetParent !== null; }
+
+  function draw(root) {
+    if (!figs) { pending.push(root); return; }
+    root.querySelectorAll(".chart:not([data-drawn])").forEach(function (el) {
+      if (!visible(el)) return;
+      var f = figs[+el.dataset.fig];
+      el.setAttribute("data-drawn", "1");
+      Plotly.newPlot(el, f.data, f.layout, CONFIG);
+    });
+  }
+
+  fetch("assets/figs.json").then(function (r) { return r.json(); }).then(function (d) {
+    figs = d;
+    pending.splice(0).forEach(draw);
+    draw(document);
+  });
+
+  // One handler for both the top-level analysis tabs and nested tabs.
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest('[role="tab"]');
+    if (!btn) return;
+    var list = btn.parentElement;
+    list.querySelectorAll('[role="tab"]').forEach(function (b) {
+      var on = b === btn;
+      b.setAttribute("aria-selected", on);
+      var pane = document.getElementById(b.dataset.target);
+      if (pane) pane.hidden = !on;
+    });
+    var shown = document.getElementById(btn.dataset.target);
+    if (shown) {
+      draw(shown);
+      shown.querySelectorAll(".chart[data-drawn]").forEach(function (el) { Plotly.Plots.resize(el); });
+    }
+    if (list.closest("nav.main")) {
+      history.replaceState(null, "", "#" + btn.dataset.target.replace("sec-", ""));
+      window.scrollTo({ top: 0 });
+    }
+  });
+
+  // Deep link: demo/#safety opens that tab.
+  var hash = location.hash.slice(1);
+  if (hash) {
+    var b = document.querySelector('nav.main [data-target="sec-' + hash + '"]');
+    if (b) b.click();
+  }
+  draw(document);
+})();
+</script>
+</body>
+</html>

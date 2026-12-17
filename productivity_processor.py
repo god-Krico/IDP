@@ -621,9 +621,9 @@ def build_crew_balance_chart(timeline_history, frame_skip, timelapse_interval):
         title="Crew Balance Timeline (Real-World Minutes)",
     )
     fig.update_layout(
-        xaxis_title="Real-World Time (min)", yaxis_title="",
+        xaxis_title="Elapsed real-world time (h:mm)", yaxis_title="",
         height=280, margin=dict(t=40, b=30),
-        xaxis=dict(tickformat="%M:%S"),
+        xaxis=dict(tickformat="%H:%M"),
     )
     fig.update_yaxes(autorange="reversed")
     return fig

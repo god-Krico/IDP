@@ -1,0 +1,15 @@
+Duration Analysed             : 7.8 min
+Camera / Resolution           : Camera 1 - TLC Overhead (1920x1080) | 1920x1080
+Calibration (px/m)            : 44.5 px/m  (ScaleY=1.0)
+Caution Rate                  : 1.92 events/min
+Warning Rate                  : 0.26 events/min
+PPE Compliance                : 99.5%
+Closest Ever (real min)       : 49 cm at 2m55s
+Caution Zone Workers          : 63
+Warning Zone Workers          : 6
+Safe Zone Workers             : 45
+Total Caution Events          : 15
+Total Warning Events          : 2
+Total No-PPE                  : 19
+Frames Processed              : 14,014
+Site Safety Index             : 19/100 — LOW SAFETY INDEX

@@ -14,16 +14,38 @@ productivity breakdown per mould, and a safety event log.
 
 ## Live demo
 
-| | Link |
-|---|---|
-| **Project site** | <https://god-krico.github.io/IDP/> |
-| **Sample footage** | <https://huggingface.co/datasets/god-Krico/idp-footage> |
-| **Live dashboard** | Streamlit Community Cloud — see [Deploying the dashboard](#deploying-the-dashboard) |
+**<https://god-krico.github.io/IDP/>** — everything is static, hosted free on
+GitHub Pages, never sleeps and has no server to break.
 
-**Quick demo for a viewer:** open the dashboard → sidebar → **🎬 Load sample
-footage** → pick `TLC5.MP4` (1.3 min, the fastest) → raise **Frame Sample
-Interval** to ~30 → run an analysis. The hosted app is CPU-only, so a short
-clip with a coarse interval keeps the wait to a few minutes.
+| Page | What a viewer sees | Load time |
+|---|---|---|
+| [**Live in the browser**](https://god-krico.github.io/IDP/live/) | The trained phase, PPE and mould models running *on the viewer's own device* (ONNX Runtime Web, WebGPU) over yard footage — or over a video they load themselves | ~15 s first visit (≈105 MB of models, then cached) |
+| [**Full results**](https://god-krico.github.io/IDP/demo/) | The complete dashboard output for `TLC1.MP4` — annotated model footage, time-cycle Gantt, Lean productivity charts, heatmap, safety log — exported from a real pipeline run | Instant |
+| [**Project site**](https://god-krico.github.io/IDP/) | The problem, the system, model performance, team | Instant |
+
+**Showing it to someone:** open the project site → *Watch it run live*. Use
+Chrome or Edge on a laptop: they run the models on the GPU (WebGPU). Other
+browsers fall back to the CPU and update every few seconds. Open the page once
+beforehand and the models load from the browser cache.
+
+### How the demo is built
+
+- **Results page** — `tools/run_demo_analysis.py` runs the three pipelines on a
+  video (GPU recommended) and saves the raw results; `tools/export_demo.py`
+  then runs the dashboard's *own* report renderers against a stand-in for
+  Streamlit that writes HTML, so the page shows exactly what the dashboard
+  shows. Output goes to `site/demo/`.
+  ```bash
+  python tools/run_demo_analysis.py path/to/video.mp4 progress      # also: productivity, safety
+  python tools/export_demo.py
+  ```
+- **Live page** — `site/live/index.html`. The models are exported to ONNX
+  (`yolo export format=onnx opset=17`) and served from
+  [god-Krico/idp-models](https://huggingface.co/god-Krico/idp-models/tree/main/onnx);
+  pre-/post-processing (letterbox, decode, NMS) is plain JavaScript and was
+  checked against Ultralytics' own predictions.
+- **Deploy** — any push to `main` that touches `site/` republishes GitHub Pages
+  (`.github/workflows/deploy-site.yml`).
 
 ---
 
@@ -51,8 +73,10 @@ pip install -r requirements.txt
 streamlit run dashboard.py
 ```
 
-Model weights download automatically from HuggingFace on first launch. Add the
-credentials to `.streamlit/secrets.toml`:
+Model weights download automatically from the public
+[god-Krico/idp-models](https://huggingface.co/god-Krico/idp-models) repo on
+first launch — no token needed. To use a different (private) weights repo, add
+it to `.streamlit/secrets.toml`:
 
 ```toml
 [models]
@@ -63,26 +87,6 @@ HF_TOKEN = "hf_..."
 A GPU is strongly recommended — four models run per frame, so CPU-only inference
 over a long video is slow. Raise **Frame Sample Interval** in the sidebar to
 trade temporal resolution for speed.
-
-### Deploying the dashboard
-
-The repo is ready for [Streamlit Community Cloud](https://share.streamlit.io)
-(`requirements.txt`, `packages.txt` for apt packages, `.python-version`).
-
-1. **Create app** → repository `god-Krico/IDP`, branch `main`, main file
-   `dashboard.py`.
-2. **Advanced settings → Secrets**, paste:
-   ```toml
-   [models]
-   HF_REPO  = "your-org/your-model-repo"
-   HF_TOKEN = "hf_..."
-   ```
-3. Deploy. The first boot installs dependencies and downloads the model weights
-   (a few minutes); after that the app starts in seconds. Videos are streamed,
-   never downloaded, so nothing large is fetched at startup.
-
-Free Streamlit apps sleep after a period of inactivity — open the link a minute
-before showing it to someone so it has time to wake up.
 
 ### Try it on the sample footage
 
@@ -192,7 +196,8 @@ production stages on the site-specific validation set. Mould segmentation
 | `job_queue.py` | Sequential analysis queue |
 | `runs.py` | Run archiving, CSV flattening, ZIP bundling |
 | `config.py` | Class names, colours, thresholds |
-| `site/` | Static showcase site (GitHub Pages) |
+| `site/` | Static site (GitHub Pages): project page, `live/` in-browser demo, `demo/` results |
+| `tools/` | Build the results demo from a pipeline run |
 
 ---
 

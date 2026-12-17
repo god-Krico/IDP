@@ -49,3 +49,10 @@ Thumbs.db
 *.egg-info/
 dist/
 build/
+demo_raw/
+demo_raw.log
+samples/
+
+# Demo clips served by GitHub Pages
+!site/**/*.mp4
+demo_progress.log
